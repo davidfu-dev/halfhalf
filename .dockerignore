@@ -20,6 +20,12 @@ playwright-report
 .DS_Store
 **/.DS_Store
 .claude
-# 本地教学手册（gitignored），与运行无关
+# 本地教学手册与内部规划文件（与运行无关，不进构建上下文）
 docs/tutor
 EXPERIMENT.md
+Organic 三栏设计重构
+分工.md
+.ai
+AGENTS.md
+nginx
+scripts

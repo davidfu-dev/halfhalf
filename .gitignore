@@ -50,5 +50,11 @@ fonts/*.woff2
 
 # 本地教学手册（只归本机，不进版本库）
 docs/tutor/
+# 本地隐私样本、内部设计稿与多 Agent 协作规划文件（严禁入公开库）
+samples/
+Organic 三栏设计重构/
+分工.md
+.ai/
+AGENTS.md
 # TypeScript 增量构建产物
 *.tsbuildinfo
