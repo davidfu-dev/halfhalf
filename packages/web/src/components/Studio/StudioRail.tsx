@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api';
 import type { FixtureInfo } from '../../types';
+import { useI18n } from '../../lib/i18n';
 import HeroCard from './HeroCard';
 import Modal from './Modal';
 import {
@@ -27,33 +28,87 @@ import {
 import { makeSource, useStudio, type StudioModal } from './useStudioStore';
 
 /** 瓦片语言逐字取自设计稿:线稿图标在上、粗体标题 + 40% 透明 chevron 在下,
- *  neutral/沙绿底交替,无说明文字、无 emoji(logo 设计语言) */
+ *  neutral/沙绿底交替,无说明文字、无 emoji(logo 设计语言)。
+ *  byok = 该功能走用户自己的 API key（BYOK 徽章）。 */
 const TILES: {
   modal: Exclude<StudioModal, null>;
   icon: typeof IconSparkle;
-  title: string;
-  hint: string;
+  en: string;
+  zh: string;
+  hintEn: string;
+  hintZh: string;
+  byok?: boolean;
 }[] = [
-  { modal: 'focus', icon: IconSliders, title: '重点规划', hint: '必留/忽略出计划,确认后应用' },
-  { modal: 'research', icon: IconChat, title: '联网补洞', hint: '给缺口找网上解释,审阅后启用' },
-  { modal: 'compress', icon: IconSparkle, title: 'AI 精简', hint: '叙述改要点,逐块勾选建议' },
-  { modal: 'diagnostics', icon: IconGrid, title: '诊断报告', hint: '最近一次生成的引擎细节' },
-  { modal: 'history', icon: IconHistory, title: '会话历史', hint: '改参对照,每次生成一行' },
-  { modal: 'settings', icon: IconGear, title: 'AI 设置', hint: '服务商 / 模型 / API Key' },
+  {
+    modal: 'focus',
+    icon: IconSliders,
+    en: 'Focus Plan',
+    zh: '重点规划',
+    hintEn: 'Plan what to keep or drop, then apply',
+    hintZh: '必留/忽略出计划,确认后应用',
+    byok: true,
+  },
+  {
+    modal: 'research',
+    icon: IconChat,
+    en: 'Web Research',
+    zh: '联网补洞',
+    hintEn: 'Find online explanations for gaps, enable after review',
+    hintZh: '给缺口找网上解释,审阅后启用',
+    byok: true,
+  },
+  {
+    modal: 'compress',
+    icon: IconSparkle,
+    en: 'AI Compress',
+    zh: 'AI 精简',
+    hintEn: 'Prose to bullets, pick suggestions block by block',
+    hintZh: '叙述改要点,逐块勾选建议',
+    byok: true,
+  },
+  {
+    modal: 'diagnostics',
+    icon: IconGrid,
+    en: 'Diagnostics',
+    zh: '诊断报告',
+    hintEn: 'Engine details of the latest run',
+    hintZh: '最近一次生成的引擎细节',
+  },
+  {
+    modal: 'history',
+    icon: IconHistory,
+    en: 'Run History',
+    zh: '会话历史',
+    hintEn: 'Compare configs, one row per run',
+    hintZh: '改参对照,每次生成一行',
+  },
+  {
+    modal: 'settings',
+    icon: IconGear,
+    en: 'AI Settings',
+    zh: 'AI 设置',
+    hintEn: 'Provider / model / API key',
+    hintZh: '服务商 / 模型 / API Key',
+    byok: true,
+  },
 ];
 
-const MODAL_META: Record<Exclude<StudioModal, null>, { title: string; width: number }> = {
-  focus: { title: '重点规划', width: 760 },
-  research: { title: '联网补洞', width: 720 },
-  compress: { title: 'AI 精简', width: 860 },
-  diagnostics: { title: '诊断报告', width: 760 },
-  history: { title: '会话历史', width: 700 },
-  settings: { title: 'AI 设置', width: 560 },
+const MODAL_META: Record<
+  Exclude<StudioModal, null>,
+  { en: string; zh: string; width: number }
+> = {
+  focus: { en: 'Focus Plan', zh: '重点规划', width: 760 },
+  research: { en: 'Web Research', zh: '联网补洞', width: 720 },
+  compress: { en: 'AI Compress', zh: 'AI 精简', width: 860 },
+  diagnostics: { en: 'Diagnostics', zh: '诊断报告', width: 760 },
+  history: { en: 'Run History', zh: '会话历史', width: 700 },
+  settings: { en: 'AI Settings', zh: 'AI 设置', width: 560 },
 };
 
 /** dev 环境的测试材料速载（生产环境接口 404，整卡自动隐藏） */
 function FixturesCard() {
   const { dispatch } = useStudio();
+  const { t } = useI18n();
   const [fixtures, setFixtures] = useState<FixtureInfo[]>([]);
   const [sel, setSel] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -89,21 +144,21 @@ function FixturesCard() {
 
   return (
     <div className="hh-fixtures-card">
-      <b style={{ fontSize: 13 }}>测试材料</b>
+      <b style={{ fontSize: 13 }}>{t('Test fixtures', '测试材料')}</b>
       <div className="text-muted" style={{ fontSize: 11 }}>
-        packages/server/test/fixtures（仅开发环境）
+        {t('packages/server/test/fixtures (dev only)', 'packages/server/test/fixtures（仅开发环境）')}
       </div>
       <div className="hh-gen-row">
         <select value={sel} onChange={(e) => setSel(e.target.value)}>
-          <option value="">选择 fixture…</option>
+          <option value="">{t('Choose a fixture…', '选择 fixture…')}</option>
           {fixtures.map((f) => (
             <option key={f.name} value={f.name}>
-              {f.name}（{f.sizeKb}KB）
+              {f.name} ({f.sizeKb}KB)
             </option>
           ))}
         </select>
         <button type="button" className="btn btn-secondary" onClick={() => void load()} disabled={!sel}>
-          添加为材料
+          {t('Add as Source', '添加为材料')}
         </button>
       </div>
       {error && <div className="hh-msg-err">{error}</div>}
@@ -113,6 +168,7 @@ function FixturesCard() {
 
 export default function StudioRail() {
   const { state, dispatch } = useStudio();
+  const { t } = useI18n();
   const open = state.modal;
 
   return (
@@ -121,21 +177,32 @@ export default function StudioRail() {
       <div className="studio-col-body">
         <HeroCard />
         <div className="hh-tiles">
-          {TILES.map((t) => {
-            const TileIcon = t.icon;
+          {TILES.map((tile) => {
+            const TileIcon = tile.icon;
             return (
               <button
-                key={t.modal}
+                key={tile.modal}
                 type="button"
                 className="hh-tile"
-                title={t.hint}
-                onClick={() => dispatch({ type: 'set_modal', modal: t.modal })}
+                title={t(tile.hintEn, tile.hintZh)}
+                onClick={() => dispatch({ type: 'set_modal', modal: tile.modal })}
               >
                 <span className="hh-tile-icon">
                   <TileIcon />
                 </span>
                 <span className="hh-tile-row">
-                  <b>{t.title}</b>
+                  <b>{t(tile.en, tile.zh)}</b>
+                  {tile.byok && (
+                    <span
+                      className="hh-byok-badge"
+                      title={t(
+                        'Runs on your own API key (BYOK) — stored in this browser only',
+                        '使用你自己的 API key（BYOK）——只存在本浏览器'
+                      )}
+                    >
+                      BYOK
+                    </span>
+                  )}
                   <IconChevron style={{ opacity: 0.4 }} />
                 </span>
               </button>
@@ -146,7 +213,7 @@ export default function StudioRail() {
       </div>
       {open && (
         <Modal
-          title={MODAL_META[open].title}
+          title={t(MODAL_META[open].en, MODAL_META[open].zh)}
           width={MODAL_META[open].width}
           onClose={() => dispatch({ type: 'set_modal', modal: null })}
         >

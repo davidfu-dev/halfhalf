@@ -8,6 +8,7 @@ import {
   type ImportJobListEntry,
   type ImportProgress,
 } from '../../lib/documentImport';
+import { useI18n } from '../../lib/i18n';
 import './DocumentDropSurface.css';
 
 type AttachmentStatus = 'processing' | 'ready' | 'error';
@@ -42,34 +43,51 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function attachmentSummary(attachment: Attachment): string {
+function attachmentSummary(
+  attachment: Attachment,
+  t: (en: string, zh: string) => string
+): string {
   if (attachment.status === 'processing') {
-    return attachment.progress?.message || '正在读取并分析内容…';
+    return attachment.progress?.message || t('Reading and analyzing content…', '正在读取并分析内容…');
   }
   if (attachment.status === 'error') {
     if (attachment.errorCode === 'OCR_REQUIRED') {
-      return `扫描版 PDF${attachment.pageCount ? ` · ${attachment.pageCount} 页` : ''} · 需要 OCR`;
+      return t(
+        `Scanned PDF${attachment.pageCount ? ` · ${attachment.pageCount} pages` : ''} · OCR required`,
+        `扫描版 PDF${attachment.pageCount ? ` · ${attachment.pageCount} 页` : ''} · 需要 OCR`
+      );
     }
-    return '未导入';
+    return t('Not imported', '未导入');
   }
 
   const summary = attachment.summary;
-  if (!summary) return `图片 · ${formatBytes(attachment.sizeBytes)} · 已插入原图`;
+  if (!summary) {
+    return t(
+      `Image · ${formatBytes(attachment.sizeBytes)} · inserted as-is`,
+      `图片 · ${formatBytes(attachment.sizeBytes)} · 已插入原图`
+    );
+  }
   if (summary.kind === 'pdf') {
     return [
       'PDF',
-      `${summary.pageCount ?? 0} 页`,
-      `${summary.textPageCount ?? 0} 页有文字`,
-      `${summary.characterCount.toLocaleString()} 字`,
+      t(`${summary.pageCount ?? 0} pages`, `${summary.pageCount ?? 0} 页`),
+      t(`${summary.textPageCount ?? 0} pages with text`, `${summary.textPageCount ?? 0} 页有文字`),
+      t(
+        `${summary.characterCount.toLocaleString()} chars`,
+        `${summary.characterCount.toLocaleString()} 字`
+      ),
     ].join(' · ');
   }
   return [
     'Word',
-    `${summary.headingCount} 个标题`,
-    `${summary.paragraphCount} 段`,
-    summary.tableCount ? `${summary.tableCount} 个表格` : null,
-    summary.imageCount ? `${summary.imageCount} 张图片` : null,
-    `${summary.characterCount.toLocaleString()} 字`,
+    t(`${summary.headingCount} headings`, `${summary.headingCount} 个标题`),
+    t(`${summary.paragraphCount} paragraphs`, `${summary.paragraphCount} 段`),
+    summary.tableCount ? t(`${summary.tableCount} tables`, `${summary.tableCount} 个表格`) : null,
+    summary.imageCount ? t(`${summary.imageCount} images`, `${summary.imageCount} 张图片`) : null,
+    t(
+      `${summary.characterCount.toLocaleString()} chars`,
+      `${summary.characterCount.toLocaleString()} 字`
+    ),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -85,6 +103,7 @@ export default function DocumentDropSurface({
   onImageImport,
   guideHint,
 }: DocumentDropSurfaceProps) {
+  const { t } = useI18n();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [recent, setRecent] = useState<ImportJobListEntry[]>([]);
@@ -212,14 +231,17 @@ export default function DocumentDropSurface({
       <div className="hh-drop-guide">
         <span className="hh-drop-icon" aria-hidden="true">＋</span>
         <span>
-          <b>把 Word、PDF 或图片拖到页面任意位置</b>
+          <b>{t('Drop a Word file, PDF or image anywhere on the page', '把 Word、PDF 或图片拖到页面任意位置')}</b>
           <small>
             {guideHint ??
-              '文档提取后进入上方「材料转换」，AI 整理成标准 Markdown 再排版；图片直接插入。文件仅在本机服务内存中处理'}
+              t(
+                'Extracted documents go through "Convert Raw" above and are structurized into standard Markdown before layout; images are inserted directly. Files are processed in local server memory only.',
+                '文档提取后进入上方「材料转换」，AI 整理成标准 Markdown 再排版；图片直接插入。文件仅在本机服务内存中处理'
+              )}
           </small>
         </span>
         <button type="button" onClick={() => inputRef.current?.click()}>
-          选择文件
+          {t('Choose File', '选择文件')}
         </button>
         <input
           ref={inputRef}
@@ -254,7 +276,7 @@ export default function DocumentDropSurface({
               </span>
               <span className="hh-file-copy">
                 <b title={attachment.name}>{attachment.name}</b>
-                <small>{attachmentSummary(attachment)}</small>
+                <small>{attachmentSummary(attachment, t)}</small>
                 {attachment.status === 'processing' && (
                   <span
                     className="hh-file-progress"
@@ -268,23 +290,28 @@ export default function DocumentDropSurface({
                 )}
                 {attachment.error && <em>{attachment.error}</em>}
                 {attachment.summary?.warnings[0] && (
-                  <em className="hh-file-warning">提示：{attachment.summary.warnings[0]}</em>
+                  <em className="hh-file-warning">
+                    {t(`Note: ${attachment.summary.warnings[0]}`, `提示：${attachment.summary.warnings[0]}`)}
+                  </em>
                 )}
               </span>
               {attachment.status === 'processing' && attachment.abort ? (
                 <button
                   type="button"
                   className="hh-dismiss-file"
-                  title="取消这次解析"
+                  title={t('Cancel this parse', '取消这次解析')}
                   onClick={() => attachment.abort?.()}
                 >
-                  取消
+                  {t('Cancel', '取消')}
                 </button>
               ) : (
                 <button
                   type="button"
                   className="hh-dismiss-file"
-                  title="隐藏这条概述（不会删除已导入的正文）"
+                  title={t(
+                    'Hide this summary (the imported text is kept)',
+                    '隐藏这条概述（不会删除已导入的正文）'
+                  )}
                   onClick={() =>
                     setAttachments((current) =>
                       current.filter((item) => item.id !== attachment.id)
@@ -301,7 +328,7 @@ export default function DocumentDropSurface({
 
       {recent.length > 0 && (
         <div className="hh-recent-imports">
-          <small>最近导入（服务器保留期内可恢复）</small>
+          <small>{t('Recent imports (restorable while the server keeps them)', '最近导入（服务器保留期内可恢复）')}</small>
           <div className="hh-recent-list">
             {recent.map((job) => (
               <button
@@ -311,7 +338,7 @@ export default function DocumentDropSurface({
                 disabled={restoringJobId !== null}
                 onClick={() => void restoreJob(job)}
               >
-                {restoringJobId === job.jobId ? '恢复中…' : job.fileName}
+                {restoringJobId === job.jobId ? t('Restoring…', '恢复中…') : job.fileName}
               </button>
             ))}
           </div>
@@ -348,8 +375,8 @@ export default function DocumentDropSurface({
 
       {dragging && (
         <div className="hh-drop-overlay">
-          <b>松开即可导入</b>
-          <span>Word / 文字型 PDF / 图片</span>
+          <b>{t('Release to import', '松开即可导入')}</b>
+          <span>{t('Word / text PDF / image', 'Word / 文字型 PDF / 图片')}</span>
         </div>
       )}
     </div>

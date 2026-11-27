@@ -8,6 +8,7 @@ import MessageCard from './MessageCard';
 import { IconChat } from './icons';
 import { useStudio } from './useStudioStore';
 import { useStudioActions } from './useStudioActions';
+import { useI18n } from '../../lib/i18n';
 
 /** 贴底判定阈值:小于它视为"用户本来就在看最新内容",流式期间才跟随滚动 */
 const PIN_THRESHOLD_PX = 40;
@@ -16,6 +17,7 @@ const INPUT_MAX_HEIGHT_PX = 132;
 export default function ChatStream() {
   const { state } = useStudio();
   const { convertAllRaw, generate, sendChat, stopChat } = useStudioActions();
+  const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** 是否贴底。ref 而非 state:滚动事件高频,不值得引发重渲 */
@@ -55,7 +57,7 @@ export default function ChatStream() {
 
   return (
     <div className="studio-col is-mid">
-      <div className="studio-col-head">对话</div>
+      <div className="studio-col-head">{t('Chat', '对话')}</div>
       <div
         className="hh-chat-scroll"
         ref={scrollRef}
@@ -67,12 +69,17 @@ export default function ChatStream() {
         {state.messages.length === 0 && (
           <div className="hh-empty">
             <span className="hh-empty-icon" aria-hidden="true"><IconChat size={26} /></span>
-            <b>转换、排版、提问都在这里进行</b>
+            <b>{t('Convert, lay out and ask — all from here', '转换、排版、提问都在这里进行')}</b>
             <br />
-            ① 左栏添加材料 → ②「转换生料」统一整理成标准 Markdown → ③「生成
-            PDF」排成小抄（未转换的生料会自动先转换）。
+            {t(
+              '① Add material in the left rail → ② "Convert Raw" turns it into standard Markdown → ③ "Generate PDF" solves the layout (raw sources are converted automatically first).',
+              '① 左栏添加材料 → ②「转换生料」统一整理成标准 Markdown → ③「生成 PDF」排成小抄（未转换的生料会自动先转换）。'
+            )}
             <br />
-            也可以直接在下方输入框问材料相关的问题、让 AI 改写某一节。
+            {t(
+              'You can also ask questions about the material below, or have the AI rewrite a section.',
+              '也可以直接在下方输入框问材料相关的问题、让 AI 改写某一节。'
+            )}
           </div>
         )}
         {state.messages.map((m) => (
@@ -81,20 +88,27 @@ export default function ChatStream() {
       </div>
       <div className="hh-action-bar">
         {chatSources.length > 1 && (
-          <div className="hh-chat-scope" role="group" aria-label="提问针对的材料范围">
+          <div
+            className="hh-chat-scope"
+            role="group"
+            aria-label={t('Sources used as chat context', '提问针对的材料范围')}
+          >
             <button
               type="button"
               className={`hh-scope-chip${scope === null ? ' is-on' : ''}`}
               onClick={() => setScope(null)}
             >
-              全部材料
+              {t('All sources', '全部材料')}
             </button>
             {chatSources.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 className={`hh-scope-chip${scope?.includes(s.id) ? ' is-on' : ''}`}
-                title={`只把《${s.title}》给 AI 当上下文(可多选)`}
+                title={t(
+                  `Give only "${s.title}" to the AI as context (multi-select)`,
+                  `只把《${s.title}》给 AI 当上下文(可多选)`
+                )}
                 onClick={() => toggleScope(s.id)}
               >
                 {s.title.length > 12 ? `${s.title.slice(0, 12)}…` : s.title}
@@ -122,14 +136,17 @@ export default function ChatStream() {
             }}
             placeholder={
               enabledCount > 0
-                ? '问材料相关的问题,或让 AI 改写/精简某一节…(Shift+Enter 换行)'
-                : '先在左栏添加材料,再来提问'
+                ? t(
+                    'Ask about the material, or have the AI rewrite / tighten a section… (Shift+Enter for a new line)',
+                    '问材料相关的问题,或让 AI 改写/精简某一节…(Shift+Enter 换行)'
+                  )
+                : t('Add material in the left rail first, then ask', '先在左栏添加材料,再来提问')
             }
             disabled={state.chatting}
           />
           {state.chatting ? (
             <button type="button" className="btn btn-secondary" onClick={stopChat}>
-              停止
+              {t('Stop', '停止')}
             </button>
           ) : (
             <button
@@ -138,7 +155,7 @@ export default function ChatStream() {
               onClick={submitChat}
               disabled={!draft.trim()}
             >
-              发送
+              {t('Send', '发送')}
             </button>
           )}
         </div>
@@ -147,22 +164,37 @@ export default function ChatStream() {
             type="button"
             className="btn btn-secondary"
             disabled={state.converting || rawCount === 0}
-            title="对所有勾选且未转换的材料按序逐个跑 AI 结构化（每份一张卡）"
+            title={t(
+              'Run AI structurize on every checked, unconverted source one by one (one card each)',
+              '对所有勾选且未转换的材料按序逐个跑 AI 结构化（每份一张卡）'
+            )}
             onClick={() => void convertAllRaw()}
           >
-            {state.converting ? '转换中…' : `转换生料${rawCount > 0 ? `（${rawCount}）` : ''}`}
+            {state.converting
+              ? t('Converting…', '转换中…')
+              : t(`Convert Raw${rawCount > 0 ? ` (${rawCount})` : ''}`, `转换生料${rawCount > 0 ? `（${rawCount}）` : ''}`)}
           </button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={state.generating || state.converting || enabledCount === 0}
-            title="生料先自动转换成标准 Markdown，全部就绪后按序拼接排版;任一份失败会中止并提示"
+            title={t(
+              'Raw sources are converted to standard Markdown first, then concatenated in order for layout; any failure aborts with a message',
+              '生料先自动转换成标准 Markdown，全部就绪后按序拼接排版;任一份失败会中止并提示'
+            )}
             onClick={() => void generate()}
           >
-            {state.generating ? '排版中…' : rawCount > 0 ? '转换并生成 PDF →' : '生成 PDF →'}
+            {state.generating
+              ? t('Laying out…', '排版中…')
+              : rawCount > 0
+                ? t('Convert & Generate PDF →', '转换并生成 PDF →')
+                : t('Generate PDF →', '生成 PDF →')}
           </button>
           <span className="hh-action-hint">
-            {enabledCount} 份材料参与 · 目标 {state.genConfig.targetPages} 页
+            {t(
+              `${enabledCount} source${enabledCount === 1 ? '' : 's'} in play · target ${state.genConfig.targetPages} pages`,
+              `${enabledCount} 份材料参与 · 目标 ${state.genConfig.targetPages} 页`
+            )}
           </span>
         </div>
       </div>

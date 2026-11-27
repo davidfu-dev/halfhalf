@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../api';
 import { submitJsonJob, type ImportProgress } from '../../lib/documentImport';
+import { useI18n } from '../../lib/i18n';
 import type { AiCompressResponse, AiCompressSummary, BlockSuggestion } from '../../types';
 import type {
   FocusPriority,
@@ -37,6 +38,7 @@ const diffBox: React.CSSProperties = {
 
 export function CompressPanel() {
   const { state, dispatch } = useStudio();
+  const { t } = useI18n();
   const candidates = state.sources.filter((s) => s.status === 'converted' && s.markdown.trim());
   const [sourceId, setSourceId] = useState(candidates[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
@@ -52,7 +54,12 @@ export function CompressPanel() {
     if (!source) return;
     const provider = byokProvider();
     if (!provider) {
-      setError('AI 精简走你自己的 key——先在「AI 设置」里填 API Key');
+      setError(
+        t(
+          'AI Compress runs on your own key — enter an API key in AI Settings first.',
+          'AI 精简走你自己的 key——先在「AI 设置」里填 API Key'
+        )
+      );
       return;
     }
     setBusy(true);
@@ -104,10 +111,18 @@ export function CompressPanel() {
   return (
     <div style={{ fontSize: 13 }}>
       <div className="text-muted" style={{ margin: '4px 0 8px' }}>
-        把一份材料的叙述性文字改写成要点式——只出建议，勾选后「应用」才写回。公式/代码/表格/图片不会被动。
+        {t(
+          'Rewrite the prose of one source into bullet points — suggestions only; nothing is written back until you tick blocks and click Apply. Formulas, code, tables and images are left untouched.',
+          '把一份材料的叙述性文字改写成要点式——只出建议，勾选后「应用」才写回。公式/代码/表格/图片不会被动。'
+        )}
       </div>
       {candidates.length === 0 ? (
-        <div className="hh-empty">没有已转换的材料——先在对话流里「转换生料」。</div>
+        <div className="hh-empty">
+          {t(
+            'No converted sources yet — run "Convert Raw" in the chat stream first.',
+            '没有已转换的材料——先在对话流里「转换生料」。'
+          )}
+        </div>
       ) : (
         <>
           <select
@@ -123,7 +138,7 @@ export function CompressPanel() {
           </select>
           <div>
             <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={busy || !sourceId}>
-              {busy ? 'AI 精简中…' : '开始精简'}
+              {busy ? t('Compressing…', 'AI 精简中…') : t('Start Compressing', '开始精简')}
             </button>
           </div>
         </>
@@ -131,11 +146,13 @@ export function CompressPanel() {
       {error && <div className="hh-msg-err" style={{ marginTop: 6 }}>{error}</div>}
       {summary && (
         <div style={{ color: '#555', margin: '8px 0 4px' }}>
-          共 {summary.total} 块 · 可精简 {summary.compressed} 块 · 全接受口径 {summary.charsBefore}→
-          {summary.charsAfter} 字
+          {t(
+            `${summary.total} blocks · ${summary.compressed} compressible · accept-all ${summary.charsBefore}→${summary.charsAfter} chars`,
+            `共 ${summary.total} 块 · 可精简 ${summary.compressed} 块 · 全接受口径 ${summary.charsBefore}→${summary.charsAfter} 字`
+          )}
           <div style={{ marginTop: 4 }}>
             <button type="button" className="btn btn-primary" onClick={apply} disabled={acceptedCount === 0}>
-              应用选中（{acceptedCount} 块）
+              {t(`Apply Selected (${acceptedCount} blocks)`, `应用选中（${acceptedCount} 块）`)}
             </button>
           </div>
         </div>
@@ -154,7 +171,7 @@ export function CompressPanel() {
               <b>{s.blockTitle || s.blockId}</b>
               {!s.skipped && (
                 <span style={{ color: '#555' }}>
-                  {s.charsBefore}→{s.charsAfter} 字
+                  {s.charsBefore}→{s.charsAfter} {t('chars', '字')}
                 </span>
               )}
               {s.safety.ok ? (
@@ -180,20 +197,31 @@ export function CompressPanel() {
 
 export function DiagnosticsPanel() {
   const { state } = useStudio();
+  const { t } = useI18n();
   const r = state.lastResult;
   if (!r) {
-    return <div className="hh-empty">还没有生成记录——先「生成 PDF」，这里会展示引擎诊断。</div>;
+    return (
+      <div className="hh-empty">
+        {t(
+          'No run recorded yet — click "Generate PDF" and the engine diagnostics show up here.',
+          '还没有生成记录——先「生成 PDF」，这里会展示引擎诊断。'
+        )}
+      </div>
+    );
   }
   const d = r.diagnostics;
   return (
     <div style={{ fontSize: 12, lineHeight: 1.6 }}>
       <div>
-        正文≈{r.stats.charCount}字 · 公式{r.stats.displayFormulaCount + r.stats.inlineFormulaCount} · 表格
-        {r.stats.tableCount} · 代码块{r.stats.codeBlockCount} · 共{r.stats.blockCount}块
+        {t(
+          `Body ≈ ${r.stats.charCount} chars · ${r.stats.displayFormulaCount + r.stats.inlineFormulaCount} formulas · ${r.stats.tableCount} tables · ${r.stats.codeBlockCount} code blocks · ${r.stats.blockCount} blocks`,
+          `正文≈${r.stats.charCount}字 · 公式${r.stats.displayFormulaCount + r.stats.inlineFormulaCount} · 表格${r.stats.tableCount} · 代码块${r.stats.codeBlockCount} · 共${r.stats.blockCount}块`
+        )}
       </div>
       <div>
-        场景 <b>{r.usedSceneName}</b> · {r.fontSize}pt · {r.pages} 页 ·{' '}
-        {r.withinTargetPages ? '达标 ✓' : '未达标'}
+        {t('Scene', '场景')} <b>{r.usedSceneName}</b> · {r.fontSize}pt ·{' '}
+        {t(`${r.pages} pages`, `${r.pages} 页`)} ·{' '}
+        {r.withinTargetPages ? t('on target ✓', '达标 ✓') : t('off target', '未达标')}
       </div>
       {(r.trace ?? []).map((e, i) => (
         <div key={i} style={{ color: e.kind === 'adjudication' ? '#7c3aed' : '#555' }}>
@@ -210,11 +238,12 @@ export function DiagnosticsPanel() {
       {d && (
         <>
           <div style={{ margin: '6px 0 2px' }}>
-            总填充 <b>{d.overallFill}%</b> · 耗时 {(d.elapsedMs / 1000).toFixed(1)}s
+            {t('Overall fill', '总填充')} <b>{d.overallFill}%</b> ·{' '}
+            {t(`elapsed ${(d.elapsedMs / 1000).toFixed(1)}s`, `耗时 ${(d.elapsedMs / 1000).toFixed(1)}s`)}
           </div>
           {d.pageFill.map((f, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 40 }}>第{i + 1}页</span>
+              <span style={{ width: 40 }}>{t(`Page ${i + 1}`, `第${i + 1}页`)}</span>
               <div style={{ flex: 1, height: 8, background: '#e2e8f0', borderRadius: 2 }}>
                 <div
                   style={{
@@ -232,7 +261,13 @@ export function DiagnosticsPanel() {
             <table className="hh-mini-table">
               <thead>
                 <tr>
-                  {['块', '宽', '页', '缩放', '提示'].map((h) => (
+                  {[
+                    t('Block', '块'),
+                    t('Span', '宽'),
+                    t('Page', '页'),
+                    t('Scale', '缩放'),
+                    t('Flags', '提示'),
+                  ].map((h) => (
                     <th key={h}>{h}</th>
                   ))}
                 </tr>
@@ -264,17 +299,37 @@ export function DiagnosticsPanel() {
 
 export function HistoryPanel() {
   const { state } = useStudio();
+  const { t } = useI18n();
   if (state.runs.length === 0) {
-    return <div className="hh-empty">本次会话还没有生成记录。改一个参数再生成，即可逐行对照。</div>;
+    return (
+      <div className="hh-empty">
+        {t(
+          'No runs in this session yet. Change one parameter and generate again to compare row by row.',
+          '本次会话还没有生成记录。改一个参数再生成，即可逐行对照。'
+        )}
+      </div>
+    );
   }
   return (
     <div style={{ fontSize: 12 }}>
-      <div className="text-muted">本次会话共 {state.runs.length} 次生成;改一个参数再生成即可逐行对照</div>
+      <div className="text-muted">
+        {t(
+          `${state.runs.length} run${state.runs.length === 1 ? '' : 's'} in this session; change one parameter and generate again to compare row by row`,
+          `本次会话共 ${state.runs.length} 次生成;改一个参数再生成即可逐行对照`
+        )}
+      </div>
       <div style={{ maxHeight: 400, overflow: 'auto', marginTop: 6 }}>
         <table className="hh-mini-table">
           <thead>
             <tr>
-              {['#', '配置', '字号', '页', '达标', '填充'].map((h) => (
+              {[
+                '#',
+                t('Config', '配置'),
+                t('Font', '字号'),
+                t('Pages', '页'),
+                t('On target', '达标'),
+                t('Fill', '填充'),
+              ].map((h) => (
                 <th key={h}>{h}</th>
               ))}
             </tr>
@@ -317,6 +372,7 @@ interface ProviderPreset {
 }
 
 export function AiSettingsPanel() {
+  const { t } = useI18n();
   // localStorage key 与旧界面共享——两边填一次就都能用；key 只存本地浏览器
   const [endpoint, setEndpoint] = useState(() => lsGet(AI_KEYS.endpoint, AI_DEFAULTS.endpoint));
   const [model, setModel] = useState(() => lsGet(AI_KEYS.model, AI_DEFAULTS.model));
@@ -347,17 +403,27 @@ export function AiSettingsPanel() {
   return (
     <div style={{ fontSize: 13 }}>
       <div className="text-muted" style={{ margin: '4px 0 8px' }}>
-        不填 = 用服务器统一配置的 AI（部署者提供）。填了就用你自己的 key——存本地浏览器，请求时才过后端内存，不落服务器。
+        {t(
+          'AI features are BYOK: enter your own API key to use them. The key stays in this browser and is forwarded in memory per request.',
+          'AI 功能走 BYOK：填入你自己的 API key 才能使用。key 只存在本浏览器，请求时才经后端内存转发。'
+        )}
+      </div>
+      <div className="hh-byok-notice" role="note">
+        <IconLock size={13} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+        {t(
+          'Your API key is stored locally in your browser and forwarded in-memory per request. Never persisted or logged on the server.',
+          '你的 API key 只保存在本浏览器，请求时在内存中转发。服务器不会持久化，也不会记录日志。'
+        )}
       </div>
       {presets.length > 0 && (
         <div className="field">
-          <label>服务商（选中自动填端点和默认模型）</label>
+          <label>{t('Provider (fills endpoint and default model)', '服务商（选中自动填端点和默认模型）')}</label>
           <select
             className="input"
             value={currentPreset?.id ?? ''}
             onChange={(e) => applyPreset(e.target.value)}
           >
-            <option value="">自定义端点…</option>
+            <option value="">{t('Custom endpoint…', '自定义端点…')}</option>
             {presets.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -366,26 +432,26 @@ export function AiSettingsPanel() {
           </select>
           {currentPreset && (
             <div className="text-muted" style={{ fontSize: 12, marginTop: 4 }}>
-              还没有 key？
+              {t('No key yet?', '还没有 key？')}
               <a href={currentPreset.keyUrl} target="_blank" rel="noreferrer">
-                去 {currentPreset.name} 申请 →
+                {t(`Get one from ${currentPreset.name} →`, `去 ${currentPreset.name} 申请 →`)}
               </a>
             </div>
           )}
         </div>
       )}
       <div className="field">
-        <label>端点（OpenAI 兼容 /chat/completions）</label>
+        <label>{t('Endpoint (OpenAI-compatible /chat/completions)', '端点（OpenAI 兼容 /chat/completions）')}</label>
         <input type="text" className="input" value={endpoint} placeholder={AI_DEFAULTS.endpoint}
           onChange={(e) => { setEndpoint(e.target.value); lsSet(AI_KEYS.endpoint, e.target.value); }} />
       </div>
       <div className="field">
-        <label>模型</label>
+        <label>{t('Model', '模型')}</label>
         <input type="text" className="input" value={model} placeholder={AI_DEFAULTS.model}
           onChange={(e) => { setModel(e.target.value); lsSet(AI_KEYS.model, e.target.value); }} />
       </div>
       <div className="field">
-        <label>API Key</label>
+        <label>{t('API Key', 'API Key')}</label>
         <input type="password" className="input" value={key} placeholder="sk-..."
           onChange={(e) => { setKey(e.target.value); lsSet(AI_KEYS.key, e.target.value); }} />
       </div>
@@ -402,11 +468,11 @@ function splitTopics(value: string): string[] {
     .filter(Boolean);
 }
 
-const PRIORITY_LABEL: Record<FocusPriority, string> = {
-  must: '必留',
-  key: '重点',
-  supporting: '辅助',
-  omit: '忽略',
+const PRIORITY_LABEL: Record<FocusPriority, { en: string; zh: string }> = {
+  must: { en: 'Must keep', zh: '必留' },
+  key: { en: 'Key', zh: '重点' },
+  supporting: { en: 'Supporting', zh: '辅助' },
+  omit: { en: 'Omit', zh: '忽略' },
 };
 
 /**
@@ -415,6 +481,7 @@ const PRIORITY_LABEL: Record<FocusPriority, string> = {
  */
 export function FocusPanel() {
   const { state, dispatch } = useStudio();
+  const { t } = useI18n();
   const planned = state.sources.find((s) => s.knowledge && s.enabled) ?? null;
 
   const [goal, setGoal] = useState('');
@@ -429,8 +496,10 @@ export function FocusPanel() {
   if (!planned?.knowledge) {
     return (
       <div className="hh-empty">
-        还没有带来源锚点的材料。导入一份 PDF 后，这里可以按「必须保留 / 希望忽略」生成
-        可核对的重构计划。粘贴文本和网页抓取暂不产出知识节点。
+        {t(
+          'No source with page anchors yet. Import a PDF and this panel can build a reviewable restructure plan from "must keep / want to drop". Pasted text and web fetches do not produce knowledge nodes yet.',
+          '还没有带来源锚点的材料。导入一份 PDF 后，这里可以按「必须保留 / 希望忽略」生成可核对的重构计划。粘贴文本和网页抓取暂不产出知识节点。'
+        )}
       </div>
     );
   }
@@ -439,7 +508,10 @@ export function FocusPanel() {
   if (planned.status === 'raw') {
     return (
       <div className="hh-empty">
-        《{planned.title}》还是生料——先在对话流里转换成标准 Markdown，再来做重点规划。
+        {t(
+          `"${planned.title}" is still raw — convert it to standard Markdown in the chat stream first, then plan the focus.`,
+          `《${planned.title}》还是生料——先在对话流里转换成标准 Markdown，再来做重点规划。`
+        )}
       </div>
     );
   }
@@ -451,7 +523,7 @@ export function FocusPanel() {
     const mustQueries = splitTopics(keyTopics);
     const omitQueries = splitTopics(omitTopics);
     if (!goal.trim() && mustQueries.length === 0) {
-      setError('请先写明使用目的，或至少一个重点。');
+      setError(t('Describe how you will use this material, or name at least one key topic.', '请先写明使用目的，或至少一个重点。'));
       return;
     }
     setBusy(true);
@@ -529,50 +601,60 @@ export function FocusPanel() {
   return (
     <div className="hh-focus">
       <div className="text-muted hh-focus-stat">
-        {planned.title} · {document.nodes.length} 个知识节点 / {document.pageCount ?? 0} 页
+        {planned.title} ·{' '}
+        {t(
+          `${document.nodes.length} knowledge nodes / ${document.pageCount ?? 0} pages`,
+          `${document.nodes.length} 个知识节点 / ${document.pageCount ?? 0} 页`
+        )}
         {document.quality?.hybridPageCount
-          ? ` · ${document.quality.hybridPageCount} 页需混合公式识别`
+          ? t(
+              ` · ${document.quality.hybridPageCount} pages need hybrid formula recognition`,
+              ` · ${document.quality.hybridPageCount} 页需混合公式识别`
+            )
           : ''}
       </div>
 
       <label className="hh-focus-field">
-        <span>你想怎么使用这份资料？</span>
+        <span>{t('How will you use this material?', '你想怎么使用这份资料？')}</span>
         <textarea
           rows={2}
           value={goal}
-          placeholder="例：考前复习，重点说明边界条件的物理意义，例题只留方法"
+          placeholder={t(
+            'e.g. exam review: explain the physical meaning of boundary conditions; keep only the method for worked examples',
+            '例：考前复习，重点说明边界条件的物理意义，例题只留方法'
+          )}
           onChange={(e) => setGoal(e.target.value)}
         />
       </label>
       <label className="hh-focus-field">
-        <span>必须保留 / 重点说明</span>
+        <span>{t('Must keep / explain in depth', '必须保留 / 重点说明')}</span>
         <input
           value={keyTopics}
-          placeholder="例：麦克斯韦方程，边界条件"
+          placeholder={t('e.g. Maxwell equations, boundary conditions', '例：麦克斯韦方程，边界条件')}
           onChange={(e) => setKeyTopics(e.target.value)}
         />
       </label>
       <label className="hh-focus-field">
-        <span>希望忽略</span>
+        <span>{t('Want to drop', '希望忽略')}</span>
         <input
           value={omitTopics}
-          placeholder="例：教师信息，重复推导"
+          placeholder={t('e.g. instructor info, repeated derivations', '例：教师信息，重复推导')}
           onChange={(e) => setOmitTopics(e.target.value)}
         />
       </label>
 
       <div className="hh-focus-actions">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void generatePlan()}>
-          {busy ? '正在分析重点…' : '生成重构计划'}
+          {busy ? t('Analyzing focus…', '正在分析重点…') : t('Generate Plan', '生成重构计划')}
         </button>
         {plan && (
           <button type="button" className="btn" disabled={applying} onClick={() => void applyPlan()}>
-            {applying ? '正在应用…' : '应用这份计划'}
+            {applying ? t('Applying…', '正在应用…') : t('Apply This Plan', '应用这份计划')}
           </button>
         )}
         {before !== null && (
           <button type="button" className="btn" onClick={undo}>
-            撤销本次重构
+            {t('Undo This Restructure', '撤销本次重构')}
           </button>
         )}
       </div>
@@ -584,7 +666,7 @@ export function FocusPanel() {
           <div className="hh-focus-summary">
             {(['must', 'key', 'supporting', 'omit'] as FocusPriority[]).map((p) => (
               <span key={p}>
-                {PRIORITY_LABEL[p]}
+                {t(PRIORITY_LABEL[p].en, PRIORITY_LABEL[p].zh)}
                 <b>
                   {p === 'must'
                     ? plan.summary.mustKeep
@@ -597,7 +679,8 @@ export function FocusPanel() {
               </span>
             ))}
             <span>
-              原图兜底<b>{plan.summary.visualFallbacks}</b>
+              {t('Visual fallbacks', '原图兜底')}
+              <b>{plan.summary.visualFallbacks}</b>
             </span>
           </div>
           {plan.warnings.length > 0 && (
@@ -610,12 +693,14 @@ export function FocusPanel() {
           <div className="hh-focus-preview">
             {preview.map((d) => (
               <div key={d.nodeId} className={`hh-focus-row is-${d.priority}`}>
-                <span className="hh-focus-tag">{PRIORITY_LABEL[d.priority]}</span>
+                <span className="hh-focus-tag">{t(PRIORITY_LABEL[d.priority].en, PRIORITY_LABEL[d.priority].zh)}</span>
                 <span className="hh-focus-reason" title={d.reason}>
                   {d.reason}
                 </span>
                 <span className="text-muted hh-focus-anchor">
-                  {d.sourceAnchors[0]?.page ? `第 ${d.sourceAnchors[0].page} 页` : '—'}
+                  {d.sourceAnchors[0]?.page
+                    ? t(`Page ${d.sourceAnchors[0].page}`, `第 ${d.sourceAnchors[0].page} 页`)
+                    : '—'}
                 </span>
               </div>
             ))}
@@ -634,6 +719,7 @@ export function FocusPanel() {
  */
 export function ResearchPanel() {
   const { state, dispatch } = useStudio();
+  const { t } = useI18n();
   const withKnowledge = state.sources.filter((s) => s.knowledge);
 
   const [query, setQuery] = useState('');
@@ -657,7 +743,7 @@ export function ResearchPanel() {
     setBusy(true);
     setError(null);
     setDone(null);
-    setProgress({ progress: 0, stage: 'queued', message: '已提交检索' });
+    setProgress({ progress: 0, stage: 'queued', message: t('Search submitted', '已提交检索') });
 
     const outcome = await submitJsonJob(
       '/api/research/jobs',
@@ -673,6 +759,7 @@ export function ResearchPanel() {
       if (!outcome.cancelled) setError(outcome.error);
       return;
     }
+    const sourceCount = outcome.summary.sources?.length ?? 0;
     dispatch({
       type: 'add_source',
       source: {
@@ -681,25 +768,41 @@ export function ResearchPanel() {
           raw: outcome.markdown,
           markdown: outcome.markdown,
           status: 'converted',
-          title: `检索：${trimmed.slice(0, 30)}`,
-          importSummary: `网络检索 · ${outcome.summary.sources?.length ?? 0} 个来源`,
+          title: t(`Research: ${trimmed.slice(0, 30)}`, `检索：${trimmed.slice(0, 30)}`),
+          importSummary: t(
+            `Web research · ${sourceCount} sources`,
+            `网络检索 · ${sourceCount} 个来源`
+          ),
         }),
         // 默认不参与排版：必须看过、勾选才进 PDF
         enabled: false,
       },
     });
-    setDone(`已生成候选材料，采纳 ${outcome.summary.sources?.length ?? 0} 个来源。它默认不参与排版——请在左栏审阅后勾选启用。`);
+    setDone(
+      t(
+        `Candidate source created with ${sourceCount} sources. It is excluded from layout by default — review it in the left rail and check it to enable.`,
+        `已生成候选材料，采纳 ${sourceCount} 个来源。它默认不参与排版——请在左栏审阅后勾选启用。`
+      )
+    );
   };
 
   return (
     <div className="hh-focus">
       <div className="text-muted hh-focus-stat">
-        给材料里没展开的知识点找网上解释。结果<b>不会</b>自动进入排版，需要你审阅后勾选。
+        {t(
+          'Find online explanations for topics the material does not cover. Results do not enter layout automatically — review and check them first.',
+          '给材料里没展开的知识点找网上解释。结果不会自动进入排版，需要你审阅后勾选。'
+        )}
       </div>
 
       {withKnowledge.length > 0 && (
         <div className="hh-research-nodes">
-          <span className="text-muted">从材料里挑一个缺口（点一下填进下面的输入框，可改）：</span>
+          <span className="text-muted">
+            {t(
+              'Pick a gap from the material (click to fill the query below, editable):',
+              '从材料里挑一个缺口（点一下填进下面的输入框，可改）：'
+            )}
+          </span>
           <div className="hh-research-node-list">
             {withKnowledge
               .flatMap((s) => (s.knowledge?.nodes ?? []).slice(0, 60))
@@ -715,10 +818,10 @@ export function ResearchPanel() {
       )}
 
       <label className="hh-focus-field">
-        <span>检索什么</span>
+        <span>{t('What to search', '检索什么')}</span>
         <input
           value={query}
-          placeholder="例：戴维南定理 适用条件"
+          placeholder={t('e.g. Thevenin theorem applicability conditions', '例：戴维南定理 适用条件')}
           disabled={busy}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -734,11 +837,11 @@ export function ResearchPanel() {
           disabled={busy || !query.trim()}
           onClick={() => void run()}
         >
-          {busy ? '检索中…' : '开始检索'}
+          {busy ? t('Searching…', '检索中…') : t('Start Search', '开始检索')}
         </button>
         {busy && (
           <button type="button" className="btn" onClick={() => abortRef.current?.abort()}>
-            取消
+            {t('Cancel', '取消')}
           </button>
         )}
       </div>

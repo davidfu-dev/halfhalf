@@ -142,8 +142,8 @@ function StudioShell() {
             <h1>HalfHalf</h1>
             <span className="studio-tagline">
               {t(
-                'Half-open-book cheat-sheet studio — from raw material to a printable PDF',
-                '半开卷小抄工作台 —— 从材料到可打印 PDF'
+                'Automated PDF Layout Solver & AI Document Compression Studio',
+                '自动 PDF 排版求解器与 AI 文档压缩工作台'
               )}
             </span>
             <div className="studio-header-right">

@@ -4,6 +4,7 @@
  * 二级界面不再挤压一级内容——原地展开的 <details> 在 Studio 里全部走它。
  */
 import { useEffect, type ReactNode } from 'react';
+import { useI18n } from '../../lib/i18n';
 
 interface ModalProps {
   title: string;
@@ -14,6 +15,8 @@ interface ModalProps {
 }
 
 export default function Modal({ title, width = 560, onClose, children }: ModalProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -39,7 +42,13 @@ export default function Modal({ title, width = 560, onClose, children }: ModalPr
       >
         <div className="hh-modal-head">
           <span className="dialog-title">{title}</span>
-          <button type="button" className="btn btn-secondary btn-icon" title="关闭（Esc）" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            title={t('Close (Esc)', '关闭（Esc）')}
+            aria-label={t('Close', '关闭')}
+            onClick={onClose}
+          >
             ×
           </button>
         </div>

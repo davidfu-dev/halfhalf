@@ -7,6 +7,7 @@
  * 也吃不到取消和「刷新页面后恢复」。同步端点仍在，但只留给外部脚本。
  */
 import { apiFetch } from '../api';
+import { tr } from './i18n';
 // 质量报告的形状与 KnowledgeIR 共用一份定义,别再抄一遍(此前重复定义过两份)
 import type { DocumentQualityReport } from '../types/restructure';
 
@@ -116,14 +117,20 @@ export function hasSourcePages(markdown: string): boolean {
 export function unsupportedFileReason(name: string): string | null {
   if (/\.(?:docx|pdf)$/i.test(name)) return null;
   return /\.doc$/i.test(name)
-    ? '旧版 .doc 请先在 Word 中“另存为 .docx”。'
-    : '当前支持 .docx、可复制文字的 PDF 和常见图片。';
+    ? tr(
+        'Legacy .doc files: save as .docx in Word first.',
+        '旧版 .doc 请先在 Word 中“另存为 .docx”。'
+      )
+    : tr(
+        'Supported formats: .docx, text-based PDF, and common images.',
+        '当前支持 .docx、可复制文字的 PDF 和常见图片。'
+      );
 }
 
 function failureFrom(data: ErrorResponse, status: number): ImportOutcome {
   return {
     ok: false,
-    error: data.error || `导入失败（HTTP ${status}）`,
+    error: data.error || tr(`Import failed (HTTP ${status})`, `导入失败（HTTP ${status}）`),
     errorCode: data.code,
     pageCount: data.details?.pageCount,
   };
@@ -139,11 +146,18 @@ function outcomeFromSnapshot(snapshot: JobSnapshot): ImportOutcome {
     };
   }
   if (snapshot.status === 'cancelled') {
-    return { ok: false, error: snapshot.message || '已取消', cancelled: true };
+    return {
+      ok: false,
+      error: snapshot.message || tr('Cancelled', '已取消'),
+      cancelled: true,
+    };
   }
   return {
     ok: false,
-    error: snapshot.error?.message || snapshot.message || '文档解析失败。',
+    error:
+      snapshot.error?.message ||
+      snapshot.message ||
+      tr('Document parsing failed.', '文档解析失败。'),
     errorCode: snapshot.error?.code,
   };
 }
@@ -182,7 +196,7 @@ async function pollJob(created: JobSnapshot, options: ImportOptions): Promise<Im
   options.onProgress?.({
     progress: created.progress ?? 0,
     stage: created.stage ?? 'queued',
-    message: created.message || '已进入解析队列',
+    message: created.message || tr('Queued for parsing', '已进入解析队列'),
   });
 
   const cancel = () => {
@@ -192,7 +206,7 @@ async function pollJob(created: JobSnapshot, options: ImportOptions): Promise<Im
   };
   if (options.signal?.aborted) {
     cancel();
-    return { ok: false, error: '已取消', cancelled: true };
+    return { ok: false, error: tr('Cancelled', '已取消'), cancelled: true };
   }
   options.signal?.addEventListener('abort', cancel, { once: true });
 
@@ -200,7 +214,9 @@ async function pollJob(created: JobSnapshot, options: ImportOptions): Promise<Im
   try {
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, pollDelay(Date.now() - startedAt)));
-      if (options.signal?.aborted) return { ok: false, error: '已取消', cancelled: true };
+      if (options.signal?.aborted) {
+        return { ok: false, error: tr('Cancelled', '已取消'), cancelled: true };
+      }
 
       const polled = await apiFetch(`/api/import/jobs/${created.jobId}`);
       if (!polled.ok) {
@@ -222,7 +238,10 @@ async function pollJob(created: JobSnapshot, options: ImportOptions): Promise<Im
         cancel();
         return {
           ok: false,
-          error: '解析超过 5 分钟仍未完成，已取消。请拆分文件后重试。',
+          error: tr(
+            'Parsing did not finish within 5 minutes and was cancelled. Split the file and retry.',
+            '解析超过 5 分钟仍未完成，已取消。请拆分文件后重试。'
+          ),
           errorCode: 'IMPORT_TIMEOUT',
         };
       }

@@ -21,8 +21,8 @@ export type Locale = 'en' | 'zh';
 export const LOCALE_STORAGE_KEY = 'hh.locale';
 
 const DOC_TITLE: Record<Locale, string> = {
-  en: 'HalfHalf — Automated PDF Layout Solver',
-  zh: 'HalfHalf — Markdown 自动分页排版系统',
+  en: 'HalfHalf — Automated PDF Layout Solver & AI Document Compression Studio',
+  zh: 'HalfHalf — 自动 PDF 排版求解器与 AI 文档压缩工作台',
 };
 
 function readStoredLocale(): Locale {
