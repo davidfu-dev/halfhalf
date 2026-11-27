@@ -14,6 +14,8 @@ import {
 } from 'react';
 import type { SceneId, SceneResult } from '../../types';
 import type { KnowledgeDocument } from '../../types/restructure';
+import { createDemoSource } from '../../lib/demoSample';
+import { tr } from '../../lib/i18n';
 
 // ---------- 数据模型 ----------
 
@@ -222,6 +224,9 @@ const SOURCES_KEY = 'hh.studio.sources';
 function loadSources(): Source[] {
   try {
     const rawJson = localStorage.getItem(SOURCES_KEY);
+    // 首次访问（从未写过 key）：预置内置英文样例，访客零 key 就能一键生成 PDF。
+    // 用户手动删空后 localStorage 里是 '[]'，那是明确意图，必须尊重。
+    if (rawJson === null) return [createDemoSource()];
     if (!rawJson) return [];
     const parsed = JSON.parse(rawJson) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -230,7 +235,7 @@ function loadSources(): Source[] {
       .filter((s): s is Source => !!s && typeof s === 'object' && typeof (s as Source).id === 'string')
       .map((s) => ({
         id: s.id,
-        title: typeof s.title === 'string' ? s.title : '未命名材料',
+        title: typeof s.title === 'string' ? s.title : tr('Untitled source', '未命名材料'),
         kind: s.kind === 'file' || s.kind === 'url' ? s.kind : 'paste',
         raw: typeof s.raw === 'string' ? s.raw : '',
         markdown: typeof s.markdown === 'string' ? s.markdown : '',
@@ -308,7 +313,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
 export function useStudio(): StudioContextValue {
   const ctx = useContext(StudioContext);
-  if (!ctx) throw new Error('useStudio 必须在 <StudioProvider> 内使用');
+  if (!ctx) throw new Error('useStudio must be used inside <StudioProvider>');
   return ctx;
 }
 
@@ -334,7 +339,7 @@ export function makeSource(init: {
     .find((l) => l.length > 0);
   return {
     id: newId(),
-    title: (init.title || firstLine || '未命名材料').slice(0, 60),
+    title: (init.title || firstLine || tr('Untitled source', '未命名材料')).slice(0, 60),
     kind: init.kind,
     raw: init.raw,
     markdown: init.markdown ?? '',

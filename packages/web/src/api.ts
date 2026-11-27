@@ -3,6 +3,8 @@
  * 首次 401 时向用户要一次口令、存 localStorage 后自动重试。
  * 本地开发没设口令时零感知（服务端不启用闸门，永远不会 401 到这里）。
  */
+import { tr } from './lib/i18n';
+
 const CODE_KEY = 'hh.access.code';
 
 function getAccessCode(): string {
@@ -30,7 +32,12 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
   };
   let resp = await doFetch();
   if (resp.status === 401) {
-    const entered = window.prompt('本站需要访问口令（向部署者索取）：');
+    const entered = window.prompt(
+      tr(
+        'This site requires an access code (ask the operator):',
+        '本站需要访问口令（向部署者索取）：'
+      )
+    );
     if (entered && entered.trim()) {
       setAccessCode(entered.trim());
       resp = await doFetch();

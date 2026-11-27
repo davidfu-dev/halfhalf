@@ -13,11 +13,38 @@ import SourceEditor from './SourceEditor';
 import SourcesRail from './SourcesRail';
 import StudioRail from './StudioRail';
 import { hasSourcePages } from '../../lib/documentImport';
+import { useI18n } from '../../lib/i18n';
 import { makeSource, newId, StudioProvider, useStudio } from './useStudioStore';
 import './Studio.css';
 
+function LocaleToggle() {
+  const { locale, setLocale } = useI18n();
+  return (
+    <div className="hh-locale-toggle" role="group" aria-label="Language / 语言">
+      <button
+        type="button"
+        className={locale === 'en' ? 'is-active' : undefined}
+        aria-pressed={locale === 'en'}
+        onClick={() => setLocale('en')}
+      >
+        EN
+      </button>
+      <span aria-hidden="true">|</span>
+      <button
+        type="button"
+        className={locale === 'zh' ? 'is-active' : undefined}
+        aria-pressed={locale === 'zh'}
+        onClick={() => setLocale('zh')}
+      >
+        中文
+      </button>
+    </div>
+  );
+}
+
 function StudioShell() {
   const { state, dispatch } = useStudio();
+  const { t } = useI18n();
   const editing = state.editingSourceId
     ? state.sources.find((s) => s.id === state.editingSourceId) ?? null
     : null;
@@ -50,7 +77,10 @@ function StudioShell() {
 
   return (
     <DocumentDropSurface
-      guideHint="文档提取后落成左栏材料卡，转换成标准 Markdown 后参与排版；图片直接可用。文件仅在本机服务内存中处理"
+      guideHint={t(
+        'Extracted documents land as source cards in the left rail and join layout once converted to standard Markdown; images are usable right away. Files are processed in local server memory only.',
+        '文档提取后落成左栏材料卡，转换成标准 Markdown 后参与排版；图片直接可用。文件仅在本机服务内存中处理'
+      )}
       onMarkdownImport={(markdown, summary) => {
         dispatch({
           type: 'add_source',
@@ -65,8 +95,13 @@ function StudioShell() {
             importSummary: summary
               ? [
                   summary.kind === 'pdf' ? 'PDF' : 'Word',
-                  summary.pageCount ? `${summary.pageCount} 页` : null,
-                  `${summary.characterCount.toLocaleString()} 字`,
+                  summary.pageCount
+                    ? t(`${summary.pageCount} pages`, `${summary.pageCount} 页`)
+                    : null,
+                  t(
+                    `${summary.characterCount.toLocaleString()} chars`,
+                    `${summary.characterCount.toLocaleString()} 字`
+                  ),
                 ]
                   .filter(Boolean)
                   .join(' · ')
@@ -90,7 +125,10 @@ function StudioShell() {
             markdown: md,
             status: 'converted',
             title: file.name,
-            importSummary: `图片 · ${Math.round(file.size / 1024)} KB`,
+            importSummary: t(
+              `Image · ${Math.round(file.size / 1024)} KB`,
+              `图片 · ${Math.round(file.size / 1024)} KB`
+            ),
           }),
         });
       }}
@@ -102,7 +140,15 @@ function StudioShell() {
               <IconLogo />
             </span>
             <h1>HalfHalf</h1>
-            <span className="studio-tagline">半开卷小抄工作台 —— 从材料到可打印 PDF</span>
+            <span className="studio-tagline">
+              {t(
+                'Half-open-book cheat-sheet studio — from raw material to a printable PDF',
+                '半开卷小抄工作台 —— 从材料到可打印 PDF'
+              )}
+            </span>
+            <div className="studio-header-right">
+              <LocaleToggle />
+            </div>
           </header>
           <div className="studio-body">
             <SourcesRail uploadPanel={uploadPanel} />

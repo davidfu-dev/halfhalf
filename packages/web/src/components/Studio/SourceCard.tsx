@@ -5,6 +5,7 @@
  */
 import { IconAlert, IconCheck, IconClipboard, IconDoc, IconLink, IconTrash } from './icons';
 import { useStudio, type Source } from './useStudioStore';
+import { useI18n } from '../../lib/i18n';
 
 /** 文件类材料保留两字母标签（PDF/W/IMG）——标签比图标更快认出格式 */
 function SourceMark({ source }: { source: Source }) {
@@ -20,16 +21,17 @@ function SourceMark({ source }: { source: Source }) {
 
 export default function SourceCard({ source }: { source: Source }) {
   const { dispatch } = useStudio();
+  const { t } = useI18n();
   return (
     <div
       className={`hh-source-card${source.enabled ? '' : ' is-disabled'}`}
       onClick={() => dispatch({ type: 'edit_source', id: source.id })}
-      title="点击编辑这份材料"
+      title={t('Click to edit this source', '点击编辑这份材料')}
     >
       <input
         type="checkbox"
         checked={source.enabled}
-        title="是否参与排版"
+        title={t('Include in layout', '是否参与排版')}
         onClick={(e) => e.stopPropagation()}
         onChange={() => dispatch({ type: 'toggle_source', id: source.id })}
       />
@@ -39,28 +41,36 @@ export default function SourceCard({ source }: { source: Source }) {
       <span className="hh-source-copy">
         <b title={source.title}>{source.title}</b>
         <small>
-          {source.meta.importSummary ?? `${source.meta.charCount.toLocaleString()} 字`}
+          {source.meta.importSummary ??
+            t(
+              `${source.meta.charCount.toLocaleString()} chars`,
+              `${source.meta.charCount.toLocaleString()} 字`
+            )}
         </small>
         <br />
         {source.status === 'raw' ? (
           <span className="tag tag-accent">
-            <IconAlert /> 生料待转换
+            <IconAlert /> {t('Raw · needs conversion', '生料待转换')}
           </span>
         ) : (
           <span className="tag tag-accent-2">
-            <IconCheck size={12} /> 已转换
+            <IconCheck size={12} /> {t('Converted', '已转换')}
           </span>
         )}
       </span>
       <button
         type="button"
         className="hh-source-delete"
-        title={`删除《${source.title}》`}
-        aria-label={`删除材料 ${source.title}`}
+        title={t(`Delete "${source.title}"`, `删除《${source.title}》`)}
+        aria-label={t(`Delete source ${source.title}`, `删除材料 ${source.title}`)}
         onClick={(e) => {
           // 卡片本体点击会进编辑页，删除按钮必须自己截住事件
           e.stopPropagation();
-          if (window.confirm(`删除材料《${source.title}》？`)) {
+          if (
+            window.confirm(
+              t(`Delete source "${source.title}"?`, `删除材料《${source.title}》？`)
+            )
+          ) {
             dispatch({ type: 'remove_source', id: source.id });
           }
         }}

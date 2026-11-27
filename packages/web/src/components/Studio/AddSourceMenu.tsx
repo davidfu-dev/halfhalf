@@ -1,12 +1,17 @@
 /**
- * 「+ 添加材料」三入口：粘贴文本（内联区）/ 上传文件（异步 /api/import/jobs）/
- * 网页 URL（/api/import/url,正文抽取后落成生料卡）。
+ * 「+ 添加材料」入口：粘贴文本（内联区）/ 上传文件（异步 /api/import/jobs）/
+ * 网页 URL（/api/import/url,正文抽取后落成生料卡）/ 载入内置英文样例。
  * 拖文件进页面任意位置由外层 DocumentDropSurface 接住,不经此处。
+ *
+ * 粘贴区给两条明确路径：直接当标准 Markdown 用（零 key,直奔 /api/scene 排版），
+ * 或落成生料走 AI 结构化（BYOK）。
  */
 import { useRef, useState } from 'react';
 import { apiFetch } from '../../api';
 import { hasSourcePages, importDocument, unsupportedFileReason } from '../../lib/documentImport';
-import { IconClipboard, IconDoc, IconLink } from './icons';
+import { createDemoSource, DEMO_SAMPLE_TITLE } from '../../lib/demoSample';
+import { tr, useI18n } from '../../lib/i18n';
+import { IconClipboard, IconDoc, IconLink, IconSparkle } from './icons';
 import { makeSource, useStudio } from './useStudioStore';
 import type { KnowledgeDocument } from '../../types/restructure';
 
@@ -27,14 +32,18 @@ function summarize(kind: 'docx' | 'pdf', s: {
   tableCount: number;
 }): string {
   if (kind === 'pdf') {
-    return ['PDF', `${s.pageCount ?? 0} 页`, `${s.characterCount.toLocaleString()} 字`].join(' · ');
+    return [
+      'PDF',
+      tr(`${s.pageCount ?? 0} pages`, `${s.pageCount ?? 0} 页`),
+      tr(`${s.characterCount.toLocaleString()} chars`, `${s.characterCount.toLocaleString()} 字`),
+    ].join(' · ');
   }
   return [
     'Word',
-    `${s.headingCount} 个标题`,
-    `${s.paragraphCount} 段`,
-    s.tableCount ? `${s.tableCount} 个表格` : null,
-    `${s.characterCount.toLocaleString()} 字`,
+    tr(`${s.headingCount} headings`, `${s.headingCount} 个标题`),
+    tr(`${s.paragraphCount} paragraphs`, `${s.paragraphCount} 段`),
+    s.tableCount ? tr(`${s.tableCount} tables`, `${s.tableCount} 个表格`) : null,
+    tr(`${s.characterCount.toLocaleString()} chars`, `${s.characterCount.toLocaleString()} 字`),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -50,7 +59,8 @@ function fileToDataUri(file: File): Promise<string> {
 }
 
 export default function AddSourceMenu() {
-  const { dispatch } = useStudio();
+  const { state, dispatch } = useStudio();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'paste' | 'url' | null>(null);
   const [pasteText, setPasteText] = useState('');
@@ -66,10 +76,51 @@ export default function AddSourceMenu() {
     setMode(null);
   };
 
-  const addPaste = () => {
-    if (!pasteText.trim()) return;
-    dispatch({ type: 'add_source', source: makeSource({ kind: 'paste', raw: pasteText }) });
+  /** 零 key 路径：粘贴内容本身就是标准 Markdown，直接标 converted 进排版 */
+  const addPasteAsMarkdown = () => {
+    const text = pasteText;
+    if (!text.trim()) return;
+    dispatch({
+      type: 'add_source',
+      source: makeSource({
+        kind: 'paste',
+        raw: text,
+        markdown: text,
+        status: 'converted',
+        importSummary: t('Pasted Markdown · Ready for PDF Solver', '粘贴 Markdown · 可直接排版'),
+      }),
+    });
     setPasteText('');
+    closeAll();
+  };
+
+  /** BYOK 路径：落成生料，之后由 AI 结构化（或用户手动跳过 AI） */
+  const addPasteAsRaw = () => {
+    const text = pasteText;
+    if (!text.trim()) return;
+    dispatch({
+      type: 'add_source',
+      source: makeSource({
+        kind: 'paste',
+        raw: text,
+        status: 'raw',
+        importSummary: t('Raw notes · Needs AI structurize', '生料 · 待 AI 结构化'),
+      }),
+    });
+    setPasteText('');
+    closeAll();
+  };
+
+  /** 内置英文样例：已有同名且启用的样例就不重复塞，否则追加一份新的 */
+  const loadDemoSample = () => {
+    const existing = state.sources.find(
+      (s) => s.enabled && s.title === DEMO_SAMPLE_TITLE && s.status === 'converted'
+    );
+    if (existing) {
+      dispatch({ type: 'edit_source', id: existing.id });
+    } else {
+      dispatch({ type: 'add_source', source: createDemoSource() });
+    }
     closeAll();
   };
 
@@ -99,8 +150,11 @@ export default function AddSourceMenu() {
           raw: data.markdown,
           title: data.summary.originalName,
           importSummary: [
-            '网页',
-            `${data.summary.characterCount.toLocaleString()} 字`,
+            t('Web page', '网页'),
+            t(
+              `${data.summary.characterCount.toLocaleString()} chars`,
+              `${data.summary.characterCount.toLocaleString()} 字`
+            ),
             data.summary.sourceUrl ? new URL(data.summary.sourceUrl).hostname : null,
           ]
             .filter(Boolean)
@@ -110,7 +164,13 @@ export default function AddSourceMenu() {
       setUrlText('');
       closeAll();
     } catch (e) {
-      setErrors((cur) => [...cur, `网页抓取失败：${e instanceof Error ? e.message : String(e)}`]);
+      setErrors((cur) => [
+        ...cur,
+        t(
+          `Web fetch failed: ${e instanceof Error ? e.message : String(e)}`,
+          `网页抓取失败：${e instanceof Error ? e.message : String(e)}`
+        ),
+      ]);
     } finally {
       setFetching(false);
     }
@@ -132,23 +192,34 @@ export default function AddSourceMenu() {
               markdown: md,
               status: 'converted',
               title: file.name,
-              importSummary: `图片 · ${Math.round(file.size / 1024)} KB`,
+              importSummary: t(
+                `Image · ${Math.round(file.size / 1024)} KB`,
+                `图片 · ${Math.round(file.size / 1024)} KB`
+              ),
             }),
           });
         } catch {
-          setErrors((cur) => [...cur, `${file.name}：图片读取失败`]);
+          setErrors((cur) => [
+            ...cur,
+            t(`${file.name}: failed to read the image`, `${file.name}：图片读取失败`),
+          ]);
         }
         continue;
       }
       const unsupported = unsupportedFileReason(file.name);
       if (unsupported) {
-        setErrors((cur) => [...cur, `${file.name}：${unsupported}`]);
+        setErrors((cur) => [...cur, `${file.name}: ${unsupported}`]);
         continue;
       }
       const controller = new AbortController();
       setUploading((cur) => [
         ...cur,
-        { name: file.name, progress: 0, message: '已进入解析队列', abort: () => controller.abort() },
+        {
+          name: file.name,
+          progress: 0,
+          message: t('Queued for parsing', '已进入解析队列'),
+          abort: () => controller.abort(),
+        },
       ]);
       const outcome = await importDocument(file, {
         signal: controller.signal,
@@ -164,7 +235,7 @@ export default function AddSourceMenu() {
       setUploading((cur) => cur.filter((item) => item.name !== file.name));
       if (!outcome.ok) {
         // 用户自己按的取消不算错误，不往错误区堆红字
-        if (!outcome.cancelled) setErrors((cur) => [...cur, `${file.name}：${outcome.error}`]);
+        if (!outcome.cancelled) setErrors((cur) => [...cur, `${file.name}: ${outcome.error}`]);
         continue;
       }
       // 保真页文档按图片口径豁免转换(内容本体是页图,AI 转换会毁掉它)
@@ -187,18 +258,30 @@ export default function AddSourceMenu() {
   return (
     <div className="hh-add-menu">
       <button type="button" className="btn btn-primary hh-add-trigger" onClick={() => setOpen((v) => !v)}>
-        ＋ 添加材料
+        {t('+ Add Source', '＋ 添加材料')}
       </button>
       {open && mode === null && (
         <div className="hh-add-options">
           <button type="button" onClick={() => setMode('paste')}>
-            <IconClipboard /> 粘贴文本 <small>（课件/聊天记录/任意生料）</small>
+            <IconClipboard /> {t('Paste Text / Markdown', '粘贴文本')}{' '}
+            <small>{t('(slides, chat logs, any raw notes)', '（课件/聊天记录/任意生料）')}</small>
           </button>
           <button type="button" onClick={() => inputRef.current?.click()}>
-            <IconDoc /> 上传文件 <small>（.docx / 文字型 PDF / 图片）</small>
+            <IconDoc /> {t('Upload File', '上传文件')}{' '}
+            <small>{t('(.docx / text PDF / image)', '（.docx / 文字型 PDF / 图片）')}</small>
           </button>
           <button type="button" onClick={() => setMode('url')}>
-            <IconLink /> 网页 URL <small>（抓取正文,动态渲染页可能抓不到）</small>
+            <IconLink /> {t('Import Web URL', '网页 URL')}{' '}
+            <small>
+              {t(
+                '(extracts body text; JS-rendered pages may fail)',
+                '（抓取正文,动态渲染页可能抓不到）'
+              )}
+            </small>
+          </button>
+          <button type="button" onClick={loadDemoSample}>
+            <IconSparkle size={13} /> {t('Load Demo Sample', '载入示例文档')}{' '}
+            <small>{t('(built-in English reference, no key)', '（内置英文样例，无需 key）')}</small>
           </button>
         </div>
       )}
@@ -209,14 +292,38 @@ export default function AddSourceMenu() {
             rows={6}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
-            placeholder="把原始材料粘到这里——不需要是 Markdown"
+            placeholder={t(
+              'Paste your material here — Markdown is welcome but not required',
+              '把原始材料粘到这里——不需要是 Markdown'
+            )}
           />
-          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-            <button type="button" className="btn btn-primary" onClick={addPaste} disabled={!pasteText.trim()}>
-              添加为材料
+          <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={addPasteAsMarkdown}
+              disabled={!pasteText.trim()}
+              title={t(
+                'Treat the pasted text as standard Markdown and go straight to the PDF solver (no API key)',
+                '把粘贴内容直接当作标准 Markdown 进排版（不需要 API key）'
+              )}
+            >
+              {t('Add as Ready Markdown (No Key)', '直接作为 Markdown 添加（无需 Key）')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={addPasteAsRaw}
+              disabled={!pasteText.trim()}
+              title={t(
+                'Keep it as raw notes and let AI structurize it (requires your own API key)',
+                '保留为生料，由 AI 结构化（需要你自己的 API key）'
+              )}
+            >
+              {t('Add Raw Notes (AI Structurize · BYOK)', '添加生料（AI 结构化 · BYOK）')}
             </button>
             <button type="button" className="btn btn-secondary" onClick={closeAll}>
-              取消
+              {t('Cancel', '取消')}
             </button>
           </div>
         </div>
@@ -232,14 +339,17 @@ export default function AddSourceMenu() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') void addUrl();
             }}
-            placeholder="https://…（公开网页;需登录/纯脚本渲染的页面请直接复制文字粘贴）"
+            placeholder={t(
+              'https://… (public page; for login-only or JS-rendered pages, copy the text and paste it)',
+              'https://…（公开网页;需登录/纯脚本渲染的页面请直接复制文字粘贴）'
+            )}
           />
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <button type="button" className="btn btn-primary" onClick={() => void addUrl()} disabled={fetching || !urlText.trim()}>
-              {fetching ? '抓取中…' : '抓取网页'}
+              {fetching ? t('Fetching…', '抓取中…') : t('Fetch Page', '抓取网页')}
             </button>
             <button type="button" className="btn btn-secondary" onClick={closeAll} disabled={fetching}>
-              取消
+              {t('Cancel', '取消')}
             </button>
           </div>
         </div>
@@ -262,7 +372,7 @@ export default function AddSourceMenu() {
               {item.name} · {item.message}
             </span>
             <button type="button" className="text-muted" onClick={() => item.abort()}>
-              取消
+              {t('Cancel', '取消')}
             </button>
           </div>
           <span

@@ -9,6 +9,7 @@
  */
 import { apiFetch } from '../../api';
 import { consumeSse } from '../../lib/sse';
+import { tr } from '../../lib/i18n';
 import type { SceneResult } from '../../types';
 import { byokProvider } from './aiConfig';
 import {
@@ -25,17 +26,35 @@ import {
 function warnLines(r: SceneResult, targetPages: number): string[] {
   return [
     ...(r.recommended.warning ? [r.recommended.warning] : []),
-    ...r.warnings.formulaIssues.map(
-      (i) => `公式错误 @「${i.blockTitle || i.blockId}」: ${i.message}`
+    ...r.warnings.formulaIssues.map((i) =>
+      tr(
+        `Formula error @ "${i.blockTitle || i.blockId}": ${i.message}`,
+        `公式错误 @「${i.blockTitle || i.blockId}」: ${i.message}`
+      )
     ),
     ...(r.warnings.oversized.length
-      ? [`超高块（会被截断）: ${r.warnings.oversized.join(', ')}`]
+      ? [
+          tr(
+            `Oversized blocks (will be clipped): ${r.warnings.oversized.join(', ')}`,
+            `超高块（会被截断）: ${r.warnings.oversized.join(', ')}`
+          ),
+        ]
       : []),
     ...(r.warnings.cramped.length
-      ? [`宽内容缩到可读下限以下: ${r.warnings.cramped.join(', ')}`]
+      ? [
+          tr(
+            `Wide content shrunk below the readable floor: ${r.warnings.cramped.join(', ')}`,
+            `宽内容缩到可读下限以下: ${r.warnings.cramped.join(', ')}`
+          ),
+        ]
       : []),
     ...(!r.withinTargetPages
-      ? [`目标 ${targetPages} 页塞不下，当前是尽力结果：加页数或精简材料再试`]
+      ? [
+          tr(
+            `Target of ${targetPages} pages is not reachable; this is the best-effort result. Add pages or trim the material and retry.`,
+            `目标 ${targetPages} 页塞不下，当前是尽力结果：加页数或精简材料再试`
+          ),
+        ]
       : []),
   ];
 }
@@ -75,7 +94,7 @@ export function useStudioActions() {
         id: newId(),
         role: 'user',
         kind: 'text',
-        text: opts.announce ?? `转换《${cardTitle}》`,
+        text: opts.announce ?? tr(`Convert "${cardTitle}"`, `转换《${cardTitle}》`),
       },
     });
     const cardId = newId();
@@ -125,7 +144,12 @@ export function useStudioActions() {
           dispatch({
             type: 'update_message',
             id: cardId,
-            patch: { text: `结构体检未过，AI 修正中（${problems.join('、')}）` },
+            patch: {
+              text: tr(
+                `Structure check failed, AI is fixing it (${problems.join(', ')})`,
+                `结构体检未过，AI 修正中（${problems.join('、')}）`
+              ),
+            },
           });
         } else if (event === 'result') {
           const md = String(data.markdown ?? '');
@@ -137,11 +161,17 @@ export function useStudioActions() {
             patch: { phase: 'done', preview: md, check, text: undefined },
           });
         } else if (event === 'error') {
-          streamError = String(data.error ?? '未知错误');
+          streamError = String(data.error ?? tr('Unknown error', '未知错误'));
         }
       });
       if (streamError) throw new Error(streamError);
-      if (resultMd === null) throw new Error('转换中断，未收到最终结果，请重试');
+      if (resultMd === null)
+        throw new Error(
+          tr(
+            'Conversion interrupted before the final result. Please retry.',
+            '转换中断，未收到最终结果，请重试'
+          )
+        );
       return { ok: true, markdown: resultMd };
     } catch (e) {
       // 手动停止:半截产物不外流(排版吃了残缺 Markdown 比没有更糟),记错误卡
@@ -151,7 +181,11 @@ export function useStudioActions() {
         id: cardId,
         patch: {
           phase: 'error',
-          error: aborted ? '已手动停止' : e instanceof Error ? e.message : String(e),
+          error: aborted
+            ? tr('Stopped manually', '已手动停止')
+            : e instanceof Error
+              ? e.message
+              : String(e),
           configError,
         },
       });
@@ -217,7 +251,7 @@ export function useStudioActions() {
     convertQueueStopped = false;
     try {
       const out = await convertText(replyText, target.title, {
-        announce: `写回《${target.title}》`,
+        announce: tr(`Write back into "${target.title}"`, `写回《${target.title}》`),
       });
       if (out.ok) {
         dispatch({
@@ -246,7 +280,10 @@ export function useStudioActions() {
         id: newId(),
         role: 'user',
         kind: 'text',
-        text: `生成 PDF（${enabledCount} 份材料 · 目标 ${cfg.targetPages} 页）`,
+        text: tr(
+          `Generate PDF (${enabledCount} source${enabledCount === 1 ? '' : 's'} · target ${cfg.targetPages} pages)`,
+          `生成 PDF（${enabledCount} 份材料 · 目标 ${cfg.targetPages} 页）`
+        ),
       },
     });
     const cardId = newId();
@@ -277,7 +314,7 @@ export function useStudioActions() {
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
       const r = data as SceneResult;
       const pdfResp = await apiFetch(`/api/download/${r.jobId}/pdf`);
-      if (!pdfResp.ok) throw new Error('PDF 下载失败');
+      if (!pdfResp.ok) throw new Error(tr('PDF download failed', 'PDF 下载失败'));
       const blob = await pdfResp.blob();
       const pdf: PdfCardData = {
         fileName: r.fileName,
@@ -295,15 +332,19 @@ export function useStudioActions() {
         result: r,
         run: {
           config: [
-            cfg.scene === 'auto' ? '自动' : cfg.scene,
+            cfg.scene === 'auto' ? tr('Auto', '自动') : cfg.scene,
             cfg.subject || null,
-            `目标${cfg.targetPages}页`,
-            cfg.orientation === 'landscape' ? '横' : '竖',
-            cfg.allowReorder ? '乱序' : null,
-            cfg.strictSourceOrder === true ? '强制保序' : cfg.strictSourceOrder === false ? '强制不保序' : null,
-            cfg.marginMm !== 10 ? `边距${cfg.marginMm}mm` : null,
-            !cfg.stretchFill ? '不伸展' : null,
-            `${enabledCount}份材料`,
+            tr(`target ${cfg.targetPages}p`, `目标${cfg.targetPages}页`),
+            cfg.orientation === 'landscape' ? tr('landscape', '横') : tr('portrait', '竖'),
+            cfg.allowReorder ? tr('reorder', '乱序') : null,
+            cfg.strictSourceOrder === true
+              ? tr('strict order', '强制保序')
+              : cfg.strictSourceOrder === false
+                ? tr('strict no-reorder', '强制不保序')
+                : null,
+            cfg.marginMm !== 10 ? tr(`margin ${cfg.marginMm}mm`, `边距${cfg.marginMm}mm`) : null,
+            !cfg.stretchFill ? tr('no stretch', '不伸展') : null,
+            tr(`${enabledCount} source${enabledCount === 1 ? '' : 's'}`, `${enabledCount}份材料`),
           ]
             .filter(Boolean)
             .join(' · '),
@@ -365,7 +406,10 @@ export function useStudioActions() {
             id: newId(),
             role: 'system',
             kind: 'text',
-            text: '已手动停止，本次排版取消；已转换的份保留。',
+            text: tr(
+              'Stopped manually. This layout run was cancelled; already converted sources are kept.',
+              '已手动停止，本次排版取消；已转换的份保留。'
+            ),
           },
         });
         return;
@@ -378,8 +422,14 @@ export function useStudioActions() {
             role: 'system',
             kind: 'text',
             error: configError
-              ? `未配置 AI，无法转换材料——排版已中止。到「AI 设置」填一个 key 再试。`
-              : `转换失败，已中止排版：${failed.map((t) => `《${t}》`).join('、')}。修好或取消勾选后再生成。`,
+              ? tr(
+                  'AI is not configured, so the sources cannot be converted and layout was aborted. Open AI Settings, enter your own key, and retry.',
+                  '未配置 AI，无法转换材料——排版已中止。到「AI 设置」填一个 key 再试。'
+                )
+              : tr(
+                  `Conversion failed, layout aborted: ${failed.map((t) => `"${t}"`).join(', ')}. Fix or uncheck them, then generate again.`,
+                  `转换失败，已中止排版：${failed.map((t) => `《${t}》`).join('、')}。修好或取消勾选后再生成。`
+                ),
             configError,
           },
         });
@@ -451,11 +501,17 @@ export function useStudioActions() {
             patch: { phase: 'done', text: reply, preview: undefined },
           });
         } else if (event === 'error') {
-          streamError = String(data.error ?? '未知错误');
+          streamError = String(data.error ?? tr('Unknown error', '未知错误'));
         }
       });
       if (streamError) throw new Error(streamError);
-      if (reply === null) throw new Error('对话中断，未收到完整回复，请重试');
+      if (reply === null)
+        throw new Error(
+          tr(
+            'Chat interrupted before a complete reply. Please retry.',
+            '对话中断，未收到完整回复，请重试'
+          )
+        );
     } catch (e) {
       if (isAbortError(e) && acc.trim()) {
         // 手动停止但已有流出内容:保留为完成态,后续「存为新材料/写回」照常可用
@@ -470,7 +526,11 @@ export function useStudioActions() {
           id: cardId,
           patch: {
             phase: 'error',
-            error: isAbortError(e) ? '已手动停止' : e instanceof Error ? e.message : String(e),
+            error: isAbortError(e)
+              ? tr('Stopped manually', '已手动停止')
+              : e instanceof Error
+                ? e.message
+                : String(e),
           },
         });
       }
