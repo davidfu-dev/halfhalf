@@ -50,7 +50,7 @@ AI compression operates on prose only. `atom-mask.ts` masks formulas, code block
 
 ### Zero-Trust BYOK & Public Demo Guardrails
 
-All LLM routes (`/api/ai/*`) strictly require client-supplied API keys (BYOK). Server-side `HALFHALF_AI_*` variables stay empty in the public demo. Keys live in browser memory per request — never persisted, never logged. Public layout and import routes enforce per-IP sliding-window rate limits and payload caps to protect Chromium memory. Optional `HALFHALF_ACCESS_CODE` gate for private deployments.
+In the public demo, LLM calls use client-supplied API keys (BYOK) because server-side `HALFHALF_AI_*` variables stay empty. The browser stores the key locally and forwards it to the server in memory for each request; the server does not persist or log it. Public layout and import routes enforce per-IP sliding-window rate limits and payload caps to protect Chromium memory. An optional `HALFHALF_ACCESS_CODE` gate supports private deployments.
 
 ## Quick Start
 

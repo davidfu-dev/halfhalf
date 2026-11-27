@@ -29,7 +29,7 @@ import { makeSource, useStudio, type StudioModal } from './useStudioStore';
 
 /** 瓦片语言逐字取自设计稿:线稿图标在上、粗体标题 + 40% 透明 chevron 在下,
  *  neutral/沙绿底交替,无说明文字、无 emoji(logo 设计语言)。
- *  byok = 该功能走用户自己的 API key（BYOK 徽章）。 */
+ *  byok = 该功能使用或配置用户自己的 API key（BYOK 徽章）。 */
 const TILES: {
   modal: Exclude<StudioModal, null>;
   icon: typeof IconSparkle;
@@ -46,7 +46,6 @@ const TILES: {
     zh: '重点规划',
     hintEn: 'Plan what to keep or drop, then apply',
     hintZh: '必留/忽略出计划,确认后应用',
-    byok: true,
   },
   {
     modal: 'research',
@@ -196,8 +195,16 @@ export default function StudioRail() {
                     <span
                       className="hh-byok-badge"
                       title={t(
-                        'Runs on your own API key (BYOK) — stored in this browser only',
-                        '使用你自己的 API key（BYOK）——只存在本浏览器'
+                        tile.modal === 'research'
+                          ? 'Uses your AI key and a server search service'
+                          : tile.modal === 'settings'
+                            ? 'Configure your API key in this browser'
+                          : 'Runs on your own API key (BYOK) — stored in this browser only',
+                        tile.modal === 'research'
+                          ? '使用你的 AI key 和服务器搜索服务'
+                          : tile.modal === 'settings'
+                            ? '在此浏览器中配置你的 API key'
+                          : '使用你自己的 API key（BYOK）——只存在本浏览器'
                       )}
                     >
                       BYOK

@@ -18,9 +18,9 @@ import { makeSource, newId, StudioProvider, useStudio } from './useStudioStore';
 import './Studio.css';
 
 function LocaleToggle() {
-  const { locale, setLocale } = useI18n();
+  const { locale, setLocale, t } = useI18n();
   return (
-    <div className="hh-locale-toggle" role="group" aria-label="Language / 语言">
+    <div className="hh-locale-toggle" role="group" aria-label={t('Language', '语言')}>
       <button
         type="button"
         className={locale === 'en' ? 'is-active' : undefined}

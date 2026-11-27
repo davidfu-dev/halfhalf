@@ -738,6 +738,11 @@ export function ResearchPanel() {
   const run = async () => {
     const trimmed = query.trim();
     if (!trimmed || busy) return;
+    const provider = byokProvider();
+    if (!provider) {
+      setError(t('Web Research needs your AI key in AI Settings and a server search service.', '联网检索需要在「AI 设置」填写你的 AI key，且服务器须配置搜索服务。'));
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     setBusy(true);
@@ -747,7 +752,7 @@ export function ResearchPanel() {
 
     const outcome = await submitJsonJob(
       '/api/research/jobs',
-      { query: trimmed },
+      { query: trimmed, provider },
       { signal: controller.signal, onProgress: setProgress }
     );
 

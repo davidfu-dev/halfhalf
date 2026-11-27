@@ -165,6 +165,22 @@ test('搜索源报错时映射成 ResearchError 并保留状态码', async () =>
   );
 });
 
+test('research job errors redact upstream keys before they reach job history', async () => {
+  const secret = 'sk-abcdefghijklmnop';
+  const searchError = await runResearch(
+    '电路',
+    stubProvider(() => { throw new SearchError('SEARCH_REJECTED', `Bearer ${secret}`, 501); })
+  ).catch((error: unknown) => error);
+  assert.ok(searchError instanceof ResearchError);
+  assert.doesNotMatch(searchError.message, /abcdefghijklmnop/);
+
+  const summaryError = await runResearch('银行家算法', stubProvider(GROUNDED_HITS), {
+    summarize: async () => { throw new Error(`upstream echoed ${secret}`); },
+  }).catch((error: unknown) => error);
+  assert.ok(summaryError instanceof ResearchError);
+  assert.doesNotMatch(summaryError.message, /abcdefghijklmnop/);
+});
+
 test('取消：signal 已中断时立刻抛 AbortError，不发起搜索', async () => {
   const controller = new AbortController();
   controller.abort();

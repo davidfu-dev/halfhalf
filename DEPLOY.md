@@ -178,8 +178,8 @@ docker compose down && docker volume rm <project>_halfhalf-data
 3. Import a real PDF, run `docker compose restart`, confirm the task is still accessible in recent history.
 4. Run the 10-minute north-star drill from `EXPERIMENT.md` with a real unstructured document. Record timing in the drill log.
 5. Verify HTTPS is active: `curl https://<your-domain>/api/health` returns 200.
-6. Verify SSE streaming works through Nginx: trigger an AI Compress request and confirm the stream is not buffered.
-7. Confirm `HALFHALF_AI_*` are empty in the running container: `docker compose exec halfhalf env | grep HALFHALF_AI`.
+6. Verify SSE streaming works through Nginx: trigger an AI Structurize or Chat request and confirm tokens arrive before completion.
+7. Confirm `HALFHALF_AI_*` are empty in the running container without printing their values: `docker compose exec halfhalf node -e "const keys=['HALFHALF_AI_ENDPOINT','HALFHALF_AI_MODEL','HALFHALF_AI_KEY']; if(keys.some(k=>process.env[k])){console.error('Server AI variables are set'); process.exit(1)} console.log('Server AI variables are empty')"`.
 
 ---
 

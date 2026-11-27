@@ -14,7 +14,7 @@ import type {
   ResearchSource,
   SearchHit,
 } from '../types/index.js';
-import { chatComplete } from './ai-provider.js';
+import { chatComplete, redactSecrets } from './ai-provider.js';
 import { loadBlocklist } from './blocklist.js';
 import { filterSearchHits } from './source-quality.js';
 import { SearchError, type SearchProvider } from './search-provider.js';
@@ -175,7 +175,7 @@ export async function runResearch(
     hits = await searchProvider.search(trimmed, { signal: options.signal });
   } catch (error) {
     if (error instanceof SearchError) {
-      throw new ResearchError(error.code, error.message, error.status);
+      throw new ResearchError(error.code, redactSecrets(error.message), error.status);
     }
     throw error;
   }
@@ -224,7 +224,7 @@ export async function runResearch(
     // 总结挂了也要把搜到的东西交出去，用户至少能自己点开看
     throw new ResearchError(
       'RESEARCH_SUMMARY_FAILED',
-      `已搜到 ${report.kept.length} 个来源，但总结失败：${error instanceof Error ? error.message : String(error)}`,
+      `已搜到 ${report.kept.length} 个来源，但总结失败：${redactSecrets(error instanceof Error ? error.message : String(error))}`,
       502,
       { sources: report.kept.map(toSource) }
     );
