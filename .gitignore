@@ -57,5 +57,8 @@ Organic 三栏设计重构/
 .ai/
 AGENTS.md
 certbot/
+docs/assets/*.mp4
+docs/assets/*.mkv
+docs/assets/palette.png
 # TypeScript 增量构建产物
 *.tsbuildinfo

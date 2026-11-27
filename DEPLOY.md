@@ -1,124 +1,196 @@
-# HalfHalf 部署手册
+# HalfHalf Deployment Runbook
 
-单容器形态：Express 同源托管 `/api` + 前端静态资源，`node:20-bookworm-slim` 打底、
-Chromium(headless shell)由 playwright npm 包在构建时自装——版本天然与 lockfile 一致。
-适用目标：一台 1~2G 内存的云服务器，供同学们通过网址直接使用（应急十分钟路径的前提）。
+Production stack: `halfhalf` (app) + `nginx` (SSE-safe reverse proxy) + `certbot` (Let's Encrypt, opt-in). One `docker compose up -d` brings up the full public demo with zero keys and zero passwords. Target: a single Ubuntu Linux VPS (1–2 GB RAM) serving a public zero-key guest demo.
 
-## 0. 服务器要求
+---
 
-- 1 核 / **≥1G 内存**（务必配 2G swap 吸收渲染尖峰；2G 内存更稳）
-- Docker + docker compose
-- 一个域名（要开 HTTPS / 远程 AI 就必须有）
+## 0. Server Requirements
 
-## 1. 隐私红线（部署前自查，一条都不能跳）
+- 1 CPU / **≥1 GB RAM** (2 GB swap strongly recommended to absorb Chromium render spikes; 2 GB RAM is more comfortable)
+- Docker + docker compose plugin
+- A domain name (required for HTTPS / remote AI)
+- Ubuntu 22.04+ or equivalent Linux distribution
 
-| 项 | 状态 |
+---
+
+## 1. Privacy Checklist (Run Before Going Public)
+
+| Item | Status |
 |---|---|
-| `samples/`（含真实姓名学号的照片）不进镜像 | ✅ `.dockerignore` 已排除；**运行时镜像只拷 dist+node_modules，构建上下文里也没有它** |
-| `test/fixtures/` 真实复习材料不进运行时镜像 | ✅ 只进 builder 层，runtime 阶段不拷贝；`/api/fixtures` 在 `NODE_ENV=production` 下一律 404 |
-| git 历史里的 samples 照片 | ⚠️ 仅当你把仓库 **git clone 到服务器 / 推公开远程** 时需要先洗历史（BFG）；走"本机 build → push 镜像"流程可绕过 |
-| 访问口令 | 公网必设 `HALFHALF_ACCESS_CODE`（API 无鉴权裸奔等于公共渲染农场） |
-| HTTPS | 用户要在页面里填 BYOK key / 粘贴复习材料——明文 HTTP 会被中间人看光，公网必须挂 HTTPS |
-| 任务历史落盘 | ⚠️ 设了 `HALFHALF_DATA_DIR`（compose 默认设了）就会把**用户导入的文档内容**写进卷：任务快照 + 已完成结果（含原页图像）。所有者只记 SHA-256 键，不存客户端 ID/IP，**原始上传文件不落盘**。默认 7 天后连结果文件一起清掉。不想留任何用户内容就删掉这个环境变量和卷 |
-| 匿名客户端 ID | ⚠️ `x-halfhalf-client` 是浏览器自己生成的，服务端照单全收。它只用于任务隔离和配额，**不是登录认证**——拿到别人的 ID 就能读对方的任务结果。别把它当权限边界 |
+| `samples/` (real names/student IDs) excluded from image | ✅ `.dockerignore` excludes it; runtime image only copies `dist` + `node_modules` |
+| `test/fixtures/` real review material excluded from runtime image | ✅ Builder layer only; `/api/fixtures` returns 404 in `NODE_ENV=production` |
+| Git history containing sample photos | ⚠️ Purge with BFG before pushing to a public remote; or build locally and push only the image |
+| Access code | Optional. Set `HALFHALF_ACCESS_CODE` for a private deployment. Empty = public demo (no 401 gate) |
+| HTTPS | Required before inviting users to paste BYOK keys or personal material. Plain HTTP exposes everything to MITM |
+| Task history on disk | ⚠️ `HALFHALF_DATA_DIR` (set by default in compose) writes user-imported document content to a volume. Owners are recorded as SHA-256 hashes only — no client ID or IP. Original upload files are never written to disk. Purged after 7 days. Remove the env var and volume to keep nothing |
+| Anonymous client ID | ⚠️ `x-halfhalf-client` is browser-generated and accepted as-is. It is used for task isolation and quotas only — **not authentication**. Anyone with the ID can read that client's task results. Do not treat it as a permission boundary |
+| Server AI keys | Keep `HALFHALF_AI_*` empty. The public demo is strictly BYOK. Setting a server key turns your deployment into a shared LLM proxy at your expense |
 
-## 2. 构建与推送（在开发机做，1G 服务器别本机 build）
+---
+
+## 2. Build & Push (Do This on Your Dev Machine)
+
+Do not build on a 1 GB VPS. Build locally and push to a registry.
 
 ```bash
-docker build -t <registry>/halfhalf:latest .
+# On Apple Silicon, always specify the target platform:
+docker build --platform linux/amd64 -t <registry>/halfhalf:latest .
 docker push <registry>/halfhalf:latest
 ```
 
-升级 playwright 版本不需要改 Dockerfile：浏览器由镜像内的 playwright CLI 安装，
-版本永远跟着 pnpm-lock 走（旧方案要人肉对齐基础镜像 tag，对不齐报 "browser not found"）。
+Playwright's Chromium is installed by the npm package at build time — the browser version always matches `pnpm-lock.yaml`. No manual browser version alignment needed.
 
-## 3. 服务器上运行
+---
+
+## 3. Deploy on the VPS
 
 ```bash
 mkdir halfhalf && cd halfhalf
-# 拷 docker-compose.yml 和 .env.example 过来（rsync/scp，不需要整个仓库）
-cp .env.example .env && vim .env     # 至少设 HALFHALF_ACCESS_CODE；想开「材料转换」再设 HALFHALF_AI_*
-# compose 里把 image 换成你推送的镜像名、删掉 build: . 行
+# Copy docker-compose.yml, nginx/, scripts/, and .env.example to the server
+cp .env.example .env && vim .env    # set DOMAIN and LETSENCRYPT_EMAIL at minimum
+
+# If using a pre-built image, replace `build: .` with your image name in docker-compose.yml
 docker compose up -d
-curl http://localhost/api/health     # {"status":"ok",...} 才算起来了
+curl http://localhost/api/health    # {"status":"ok",...} = running
 ```
 
-关键环境变量（完整说明见 `.env.example`）：
+### Key Environment Variables
 
-| 变量 | 作用 |
+Full reference: `.env.example`.
+
+| Variable | Purpose |
 |---|---|
-| `HALFHALF_ACCESS_CODE` | 访问口令；设了才启用闸门，前端首次 401 会弹窗要口令 |
-| `HALFHALF_AI_ENDPOINT/MODEL/KEY` | ⓪ 材料转换的服务器统一 key（建议 deepseek 控成本）；不设则用户必须自带 key |
-| `HALFHALF_AI_RATE_LIMIT` | 材料转换每 IP 每小时次数（默认 10）——控你的 key 费用 |
-| `HALFHALF_MAX_PAGES` | 并发渲染页上限；1G 内存必须 1 |
+| `DOMAIN` | Your domain name (used by `scripts/init-letsencrypt.sh`) |
+| `LETSENCRYPT_EMAIL` | Contact email for Let's Encrypt expiry notices |
+| `HALFHALF_ACCESS_CODE` | Optional access gate. Empty = public demo, no 401 prompt |
+| `HALFHALF_AI_ENDPOINT` / `MODEL` / `KEY` | Server-side AI key (leave empty for BYOK-only public demo) |
+| `HALFHALF_SCENE_RATE_LIMIT` | Layout requests per IP per 10 min (default 20) |
+| `HALFHALF_SCENE_MAX_CHARS` | Max Markdown payload size (default 80,000 chars) |
+| `HALFHALF_IMPORT_RATE_LIMIT` | Import requests per IP per 10 min (default 10) |
+| `HALFHALF_MAX_PAGES` | Concurrent render page cap. Must be 1 on a 1 GB server |
+| `HALFHALF_MEM_LIMIT` / `HALFHALF_MEMSWAP_LIMIT` | Container memory bounds (default 1500m / 2500m) |
+| `HTTP_PORT` / `HTTPS_PORT` | Host ports for Nginx (default 80 / 443) |
 
-## 4. HTTPS（Caddy 反代，自动证书）
+---
+
+## 4. HTTPS — Let's Encrypt via Nginx + Certbot
+
+The stack ships with an HTTP-only Nginx config (`nginx/default.conf`) that serves the ACME challenge webroot. To enable HTTPS:
 
 ```bash
-# 宿主装 Caddy 后，/etc/caddy/Caddyfile：
-your.domain.com {
-    reverse_proxy localhost:80
-}
-# compose 的端口映射相应改成 "127.0.0.1:80:3000"（只给本机 Caddy 访问）
-sudo systemctl reload caddy
+# 1. Point your domain's A record at the VPS public IP.
+# 2. Verify HTTP is reachable:
+curl http://<your-domain>/api/health
+
+# 3. Run the Let's Encrypt bootstrap script:
+bash scripts/init-letsencrypt.sh
 ```
 
-没有 HTTPS 之前：不要让用户在页面里填 BYOK key，也别宣传公网地址——口令和材料都是明文。
+The script reads `DOMAIN` and `LETSENCRYPT_EMAIL` from `.env`, requests a certificate via the webroot method, renders `nginx/https.conf.template` into `nginx/default.conf`, and reloads Nginx.
 
-## 5. 升级 / 排障
+### What the Script Does
+
+1. Starts the `certbot` service (behind the `tls` profile) to request the certificate.
+2. Places the ACME challenge in `/var/www/certbot` (shared volume with Nginx).
+3. Renders the HTTPS Nginx config with your domain and certificate paths.
+4. Reloads Nginx to pick up the new config.
+
+### Certificate Renewal
+
+Let's Encrypt certificates expire after 90 days. Set up a cron job or systemd timer:
 
 ```bash
-# 升级
+# Add to crontab -e:
+0 3 * * 1 cd /path/to/halfhalf && docker compose --profile tls run --rm certbot renew && docker compose exec nginx nginx -s reload
+```
+
+### Without HTTPS
+
+Do not invite users to enter BYOK keys or paste personal material over plain HTTP. The access code and all content are transmitted in cleartext.
+
+---
+
+## 5. Nginx Configuration
+
+Two config files:
+
+- `nginx/default.conf` — HTTP-only (active by default). Serves the app on `:80`, handles ACME challenges on `/.well-known/acme-challenge/`.
+- `nginx/https.conf.template` — HTTPS template rendered by `scripts/init-letsencrypt.sh`. Adds TLS termination, HTTP→HTTPS redirect, and the same SSE-safe proxy rules.
+
+Both configs include:
+
+- `client_max_body_size 30m` — accommodates large document uploads
+- `location /api/ai/` with `proxy_buffering off` and `proxy_cache off` — mandatory for SSE streaming
+- `location /api/` with `proxy_read_timeout 90s` and `X-Real-IP` / `X-Forwarded-For` / `X-Forwarded-Proto` headers forwarded to `http://halfhalf:3000`
+- Security headers: `X-Content-Type-Options "nosniff"`, `X-Frame-Options "SAMEORIGIN"`, `Referrer-Policy "strict-origin-when-cross-origin"`
+
+The app container is never published directly to the host — only Nginx is exposed.
+
+---
+
+## 6. Upgrade & Troubleshooting
+
+```bash
+# Upgrade
 docker compose pull && docker compose up -d
 
-# 日志（第一句应看到 "Server running"；设了口令还有 "访问口令已启用"）
+# Logs (first line should show "Server running")
 docker compose logs -f --tail 100
 
-# 常见病
-# - 中文 PDF 全方块：镜像没装 fonts-noto-cjk（用本仓库 Dockerfile 不会发生）
-# - "browser has been closed"/内存爆:HALFHALF_MAX_PAGES 调回 1,确认 swap 存在
-# - "browser not found":镜像大概率是旧方案(Playwright 官方镜像打底)构建的,tag 与
-#   playwright npm 版本没对齐;用当前 Dockerfile 重打即可(浏览器改由 npm 包自装)
-# - 改了代码行为没变:先确认打的是新镜像,再怀疑代码(僵尸容器同理:docker ps 看创建时间)
-# - PDF_VISUAL_RENDER_FAILED:原页保真 Worker 起不来。进容器 `python3 -c "import fitz"`
-#   验证 PyMuPDF 装上了,再看 HALFHALF_PYTHON 是否指对
-# - 429 IMPORT_BUSY:导入并发已满(默认 1)。这是刻意的背压,不是故障;
-#   内存够就调高 HALFHALF_IMPORT_CONCURRENCY
-# - 重启后任务显示 IMPORT_INTERRUPTED:符合预期。本版不自动续跑中断的解析,
-#   请用户重新提交文件(绝不伪造成功)
+# Restart after config changes
+docker compose restart nginx
 ```
 
-## 6. 任务数据的保留与清理
+### Common Issues
 
-`HALFHALF_DATA_DIR` 下每个任务两个文件：`<jobId>.json`（几百字节的快照）和
-`<jobId>.result.json`（完成结果，含原页图像，可达数 MB）。启动只读快照，
-用户真正打开某个任务时才读结果——历史再多也不会在启动时撑爆内存。
+| Symptom | Cause & Fix |
+|---|---|
+| Chinese PDF renders as boxes | Image missing `fonts-noto-cjk`. Use the repo Dockerfile (includes Noto CJK). |
+| "browser has been closed" / OOM | Set `HALFHALF_MAX_PAGES=1`. Confirm swap is active (`swapon --show`). |
+| "browser not found" | Old image built with Playwright base image. Rebuild with current Dockerfile (browser installed by npm package). |
+| Code changes not reflected | Confirm you pushed and pulled a new image. Check container creation time with `docker ps`. |
+| `PDF_VISUAL_RENDER_FAILED` | PyMuPDF worker failed. Run `docker compose exec halfhalf python3 -c "import fitz"` to verify. |
+| `429 IMPORT_BUSY` | Import concurrency full (default 1). Intentional backpressure. Increase `HALFHALF_IMPORT_CONCURRENCY` if memory allows. |
+| `IMPORT_INTERRUPTED` after restart | Expected. Interrupted imports are not auto-resumed. User must resubmit (never fake success). |
+| `429 RATE_LIMITED` | Per-IP rate limit hit. Adjust `HALFHALF_SCENE_RATE_LIMIT` or `HALFHALF_IMPORT_RATE_LIMIT`. |
+| `413 PAYLOAD_TOO_LARGE` | Markdown exceeds `HALFHALF_SCENE_MAX_CHARS`. Increase the limit or split the input. |
 
-清理是自动的：超过 `HALFHALF_IMPORT_JOB_TTL_MS`（compose 默认 7 天）或超出
-每客户端 `HALFHALF_IMPORT_HISTORY_LIMIT` 条（默认 20）的终态任务，快照和结果一起删。
+---
 
-要立刻清空所有用户内容：`docker compose down && docker volume rm <项目名>_halfhalf-data`。
+## 7. Task Data Retention & Cleanup
 
-## 7. 发布前验收
+Each import job under `HALFHALF_DATA_DIR` produces two files: `<jobId>.json` (small snapshot) and `<jobId>.result.json` (finished result with original page images, up to several MB). Snapshots are read at startup; results are read only when a user opens a specific task — history never causes startup memory spikes.
 
-1. `pnpm test` 全绿(开发机);
-2. 带口令 curl `/api/scene` 通、无口令 401、`/api/fixtures` 404;
-3. 导入一份真实 PDF,`docker compose restart` 后仍能在最近任务里打开并恢复内容;
-4. 按 EXPERIMENT.md 的「十分钟北极星演练」用一份真实无结构材料全流程计时,超时段记进演练日志。
+Automatic cleanup: terminal-state jobs older than `HALFHALF_IMPORT_JOB_TTL_MS` (default 7 days) or exceeding `HALFHALF_IMPORT_HISTORY_LIMIT` per client (default 20) are deleted along with their result files.
 
+To immediately purge all user content:
 
-## 构建平台（2026-07-30 记）
+```bash
+docker compose down && docker volume rm <project>_halfhalf-data
+```
 
-本机若是 Apple Silicon，`docker build` 出来的是 **arm64 镜像，跑不了 x86 服务器**。
-部署前必须显式指定平台：
+---
+
+## 8. Pre-Launch Checklist
+
+1. `pnpm test` passes on the dev machine.
+2. With access code set: `curl /api/scene` succeeds with the code, returns 401 without it. `/api/fixtures` returns 404.
+3. Import a real PDF, run `docker compose restart`, confirm the task is still accessible in recent history.
+4. Run the 10-minute north-star drill from `EXPERIMENT.md` with a real unstructured document. Record timing in the drill log.
+5. Verify HTTPS is active: `curl https://<your-domain>/api/health` returns 200.
+6. Verify SSE streaming works through Nginx: trigger an AI Compress request and confirm the stream is not buffered.
+7. Confirm `HALFHALF_AI_*` are empty in the running container: `docker compose exec halfhalf env | grep HALFHALF_AI`.
+
+---
+
+## Build Platform Notes
+
+On Apple Silicon, `docker build` produces an **arm64 image that will not run on x86 servers**. Always specify the platform:
 
 ```bash
 docker build --platform linux/amd64 -t halfhalf:latest .
 ```
 
-**arm64 与 amd64 双平台均已验证**（2026-07-30，详见 RULES.md §4.18）：构建成功、
-PyMuPDF 1.26.3 可导入、30 个 Noto CJK 字体在位、`/api/health` 2 秒内 200、
-容器内真排出中文 PDF 并目检确认中文/表格/代码高亮/KaTeX 公式全部正常。
+Both arm64 and amd64 are verified (2026-07-30): build succeeds, PyMuPDF 1.26.3 imports, 30 Noto CJK fonts present, `/api/health` returns 200 within 2 seconds, and Chinese PDFs render correctly with tables, code highlighting, and KaTeX formulas.
 
-镜像 4.04GB，其中 1.93GB 是 Playwright 基础镜像自带的三个浏览器（本项目只用 Chromium）。
-瘦身方案已挂账，见 RULES.md §4.18——换基础镜像是部署关键改动，须单独验证。
+Image size: **~2.08 GB** uncompressed (~0.53 GB compressed pull) using `node:20-bookworm-slim` + Playwright's `--only-shell` Chromium headless shell (down from 4.24 GB with the full Playwright base image; see `RULES.md` §4.19).
