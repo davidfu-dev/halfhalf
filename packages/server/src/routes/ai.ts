@@ -12,6 +12,7 @@ import {
   forwardRaw,
   AiTimeoutError,
   PROVIDER_PRESETS,
+  redactSecrets,
 } from '../engine/ai-provider.js';
 import { compressMarkdown } from '../engine/ai-compress.js';
 import { structurize, resolveServerProvider } from '../engine/ai-structurize.js';
@@ -49,14 +50,14 @@ aiRouter.post('/ai/proxy', async (req: Request, res: Response) => {
     const upstream = await forwardRaw(check.url, headers, body);
     res.status(upstream.status);
     res.setHeader('Content-Type', upstream.contentType);
-    res.send(upstream.text);
+    res.send(upstream.status >= 200 && upstream.status < 300 ? upstream.text : redactSecrets(upstream.text));
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
       const response: ApiErrorResponse = { error: '转发失败: 上游响应超时（60s）' };
       res.status(504).json(response);
       return;
     }
-    const message = error instanceof Error ? error.message : '未知错误';
+    const message = redactSecrets(error instanceof Error ? error.message : '未知错误');
     const response: ApiErrorResponse = { error: `转发失败: ${message}` };
     res.status(502).json(response);
   }
@@ -109,7 +110,7 @@ aiRouter.post('/ai/compress', async (req: Request, res: Response) => {
       res.status(504).json(response);
       return;
     }
-    const message = error instanceof Error ? error.message : '未知错误';
+    const message = redactSecrets(error instanceof Error ? error.message : '未知错误');
     const response: ApiErrorResponse = { error: `AI 精简失败: ${message}` };
     res.status(500).json(response);
   }
@@ -161,7 +162,7 @@ function resolveProvider(
   if (!serverProvider) {
     return {
       status: 501,
-      error: '服务器未配置 AI（HALFHALF_AI_ENDPOINT/MODEL/KEY），请在「AI 设置」里填自己的 key',
+      error: 'AI API key required (BYOK): open AI Settings and enter your own API key to use AI features.',
     };
   }
   return { provider: serverProvider, trustEndpoint: true };
@@ -227,7 +228,7 @@ aiRouter.post('/ai/structurize', async (req: Request, res: Response) => {
         : error instanceof Error
           ? error.message
           : '未知错误';
-    send('error', { error: `结构化失败: ${message}` });
+    send('error', { error: `结构化失败: ${redactSecrets(message)}` });
   } finally {
     res.end();
   }
@@ -314,7 +315,7 @@ aiRouter.post('/ai/chat', async (req: Request, res: Response) => {
         : error instanceof Error
           ? error.message
           : '未知错误';
-    send('error', { error: `对话失败: ${message}` });
+    send('error', { error: `对话失败: ${redactSecrets(message)}` });
   } finally {
     res.end();
   }

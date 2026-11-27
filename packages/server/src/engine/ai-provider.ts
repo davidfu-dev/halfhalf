@@ -7,6 +7,12 @@
  */
 import type { AiProviderConfig } from '../types/index.js';
 
+export function redactSecrets(input: string): string {
+  return input
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [REDACTED]')
+    .replace(/sk-[A-Za-z0-9_\-]{8,}/gi, 'sk-[REDACTED]');
+}
+
 /**
  * BYOK 场景下允许转发到的 AI 服务商域名。用户自己的 key、自己承担调用费用，
  * 白名单只是防止转发接口被当成任意网址的开放代理（SSRF）。
@@ -257,7 +263,7 @@ export async function chatCompleteStream(
     throw describeNetworkError(error);
   }
   if (!resp.ok || !resp.body) {
-    const snippet = (await resp.text().catch(() => '')).slice(0, 300);
+    const snippet = redactSecrets((await resp.text().catch(() => '')).slice(0, 300));
     throw new Error(`上游返回 ${resp.status}: ${snippet}`);
   }
 
@@ -340,7 +346,7 @@ export async function chatComplete(
 
   if (result.status < 200 || result.status >= 300) {
     // 上游错误原文往往含服务商的具体报错（额度/模型名/鉴权），截断后带上便于用户定位
-    const snippet = result.text.slice(0, 300);
+    const snippet = redactSecrets(result.text.slice(0, 300));
     throw new Error(`上游返回 ${result.status}: ${snippet}`);
   }
 

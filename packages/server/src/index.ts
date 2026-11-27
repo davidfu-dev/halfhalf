@@ -12,10 +12,15 @@ import { urlImportRouter } from './routes/url-import.js';
 import { fixturesRouter } from './routes/fixtures.js';
 import { closeSharedBrowser } from './engine/browser-pool.js';
 import { accessCodeGuard } from './middleware/access-code.js';
+import { createScenePayloadGuard, createSlidingWindowLimiter } from './middleware/public-demo-guard.js';
 
 const app: express.Express = express();
 const PORT = process.env.PORT || 3000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+if (process.env.HALFHALF_TRUST_PROXY === '1' || process.env.HALFHALF_TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
 
 app.use(cors());
 // 25mb：web 场景截图以 base64 data URI 内嵌在 Markdown 里，几张 Retina 截图就能到 MB 级
@@ -29,6 +34,20 @@ if (ACCESS_CODE) {
 }
 
 // Routes
+app.post('/api/scene',
+  createScenePayloadGuard(Number(process.env.HALFHALF_SCENE_MAX_CHARS) || 80_000),
+  createSlidingWindowLimiter({
+    windowMs: 10 * 60_000,
+    max: Number(process.env.HALFHALF_SCENE_RATE_LIMIT) || 20,
+    message: 'Too many layout requests from this IP. Please retry in a few minutes.',
+  }),
+);
+const importLimiter = createSlidingWindowLimiter({
+  windowMs: 10 * 60_000,
+  max: Number(process.env.HALFHALF_IMPORT_RATE_LIMIT) || 10,
+  message: 'Too many document import requests from this IP. Please retry in a few minutes.',
+});
+app.post(['/api/import/document', '/api/import/jobs', '/api/import/url'], importLimiter);
 app.use('/api', exportRouter);
 app.use('/api', aiRouter);
 app.use('/api', sceneRouter);
