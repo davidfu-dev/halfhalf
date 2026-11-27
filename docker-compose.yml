@@ -1,37 +1,102 @@
-# 单核 / 1G 内存服务器的运行配置。
-# 推荐用法（1G 机器别在本机构建）：开发机/CI 构建并推镜像，服务器 compose 只 pull 运行。
-#   本机测试：docker compose up --build
-#   服务器：把下面 image 换成你推到仓库的镜像，注释掉 build，再 docker compose up -d
+# =============================================================================
+# HalfHalf — public live demo stack: halfhalf (app) + nginx (SSE-safe proxy)
+# + certbot (Let's Encrypt, opt-in via the "tls" profile).
+# HalfHalf 公开 Live Demo 编排：halfhalf（应用）+ nginx（SSE 安全反代）
+# + certbot（Let's Encrypt，通过 "tls" profile 按需启用）。
+#
+# English
+# - `docker compose up -d` works out of the box with NO domain and NO secrets:
+#   Nginx serves plain HTTP on :80 (and :443 with a self-signed/absent cert
+#   until you run scripts/init-letsencrypt.sh).
+# - The app container is never published directly; only Nginx is exposed.
+# - HALFHALF_ACCESS_CODE is optional (empty = public demo, no 401 gate).
+# - HALFHALF_AI_* stay empty: the public demo is strictly BYOK (client keys).
+# - certbot lives behind `profiles: ["tls"]`, so a plain `up -d` never fails
+#   on a machine without a domain.
+#
+# 中文
+# - 无域名、无秘密也能直接 `docker compose up -d`：Nginx 在 :80 提供明文 HTTP
+#   （:443 在跑 scripts/init-letsencrypt.sh 之前没有有效证书）。
+# - 应用容器不直接对外发布端口，只暴露给 Nginx。
+# - HALFHALF_ACCESS_CODE 可选（留空 = 公开 Demo，不弹 401 口令）。
+# - HALFHALF_AI_* 保持为空：公开 Demo 严格 BYOK（用户自带 key）。
+# - certbot 挂在 `profiles: ["tls"]` 下，普通 `up -d` 不会因缺域名而失败。
+# =============================================================================
 services:
   halfhalf:
+    build: .
     image: halfhalf:latest
-    build: .                    # 服务器上部署时删掉这行，改用已推送的镜像
-    ports:
-      # 默认只绑回环地址，让同机 Caddy 反代提供 HTTPS——未加 HTTPS 就绑 0.0.0.0 等于把
-      # 用户材料和 BYOK key 明文晾在公网上。确认要直接暴露时设 HALFHALF_BIND_ADDRESS=0.0.0.0。
-      - "${HALFHALF_BIND_ADDRESS:-127.0.0.1}:80:3000"
+    # init: true reaps orphaned Chromium child processes (PID 1 zombie guard).
+    # init: true 负责回收 Chromium 子进程（避免 PID 1 僵尸）。
+    init: true
+    # Internal-only port: reachable from the nginx service, never from the host.
+    # 仅容器网络内可见：nginx 能访问，宿主机不直接暴露。
+    expose:
+      - '3000'
     environment:
-      HALFHALF_MAX_PAGES: "1"
-      HALFHALF_CHROMIUM_NO_SANDBOX: "1"
-      HALFHALF_PYTHON: "/usr/bin/python3"
-      # 1G 机器上导入并发保持 1：一次 PDF 保真会同时吃 Chromium 和 PyMuPDF
-      HALFHALF_IMPORT_CONCURRENCY: "1"
-      HALFHALF_IMPORT_OWNER_LIMIT: "3"
-      HALFHALF_IMPORT_HISTORY_LIMIT: "20"
-      HALFHALF_IMPORT_JOB_TTL_MS: "604800000"   # 7 天后清掉终态任务及其结果文件
-      HALFHALF_DATA_DIR: "/app/data"
-      # 口令与 AI key 这类秘密放 .env（同目录，git 忽略；模板见 .env.example）
-      # 口令缺失时 compose 直接拒绝启动——没有它这就是一个开放 API，任何人都能烧你的 key。
-      HALFHALF_ACCESS_CODE: "${HALFHALF_ACCESS_CODE:?请先在 .env 设置 HALFHALF_ACCESS_CODE}"
+      # Single-hop Nginx proxy => trust the first X-Forwarded-For entry so
+      # per-IP rate limiting sees the real client address.
+      # 单跳 Nginx 反代 => 信任第一层 X-Forwarded-For，按 IP 限流才拿到真实客户端地址。
+      HALFHALF_TRUST_PROXY: '1'
+      HALFHALF_MAX_PAGES: "${HALFHALF_MAX_PAGES:-1}"
+      HALFHALF_SCENE_RATE_LIMIT: "${HALFHALF_SCENE_RATE_LIMIT:-20}"
+      HALFHALF_SCENE_MAX_CHARS: "${HALFHALF_SCENE_MAX_CHARS:-80000}"
+      HALFHALF_IMPORT_RATE_LIMIT: "${HALFHALF_IMPORT_RATE_LIMIT:-10}"
+      # Optional operator gate. Empty by default => public demo, no access-code prompt.
+      # 可选运营方口令。默认留空 => 公开 Demo，不弹口令框。
+      HALFHALF_ACCESS_CODE: "${HALFHALF_ACCESS_CODE:-}"
+      # Server-side AI keys stay EMPTY: the public demo is BYOK only.
+      # 服务端 AI key 一律留空：公开 Demo 只走 BYOK。
       HALFHALF_AI_ENDPOINT: "${HALFHALF_AI_ENDPOINT:-}"
       HALFHALF_AI_MODEL: "${HALFHALF_AI_MODEL:-}"
       HALFHALF_AI_KEY: "${HALFHALF_AI_KEY:-}"
-    mem_limit: 900m             # 给系统留余量，别让容器吃满 1G
-    memswap_limit: 2g           # 允许用到 swap，吸收单次渲染的内存尖峰（务必先在宿主建 swap）
+      HALFHALF_CHROMIUM_NO_SANDBOX: "${HALFHALF_CHROMIUM_NO_SANDBOX:-1}"
+      HALFHALF_PYTHON: "/usr/bin/python3"
+      HALFHALF_IMPORT_CONCURRENCY: "${HALFHALF_IMPORT_CONCURRENCY:-1}"
+      HALFHALF_IMPORT_OWNER_LIMIT: "${HALFHALF_IMPORT_OWNER_LIMIT:-3}"
+      HALFHALF_IMPORT_HISTORY_LIMIT: "${HALFHALF_IMPORT_HISTORY_LIMIT:-20}"
+      HALFHALF_IMPORT_JOB_TTL_MS: "${HALFHALF_IMPORT_JOB_TTL_MS:-604800000}"
+      HALFHALF_DATA_DIR: "/app/data"
+    # Conservative memory bounds: Chromium renders are the spike source.
+    # 保守内存上限：Chromium 渲染是内存尖峰来源。
+    mem_limit: "${HALFHALF_MEM_LIMIT:-1500m}"
+    memswap_limit: "${HALFHALF_MEMSWAP_LIMIT:-2500m}"
     volumes:
-      # 任务历史与已完成结果；不挂这个卷则容器重建后历史清零（功能仍正常）
+      # Import job history + finished results; drop the volume to keep nothing.
+      # 导入任务历史与已完成结果；不挂卷则容器重建后历史清零。
       - halfhalf-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - halfhalf
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      # Rendered by scripts/init-letsencrypt.sh once a certificate exists.
+      # 有证书后由 scripts/init-letsencrypt.sh 渲染成 HTTPS 版本。
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certbot/www:/var/www/certbot:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+    restart: unless-stopped
+
+  # Opt-in only: `docker compose --profile tls run --rm certbot ...`
+  # 仅在需要时启用：`docker compose --profile tls run --rm certbot ...`
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["tls"]
+    volumes:
+      - ./certbot/www:/var/www/certbot
+      - ./certbot/conf:/etc/letsencrypt
+    entrypoint: ["certbot"]
 
 volumes:
   halfhalf-data:

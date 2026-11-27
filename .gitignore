@@ -56,5 +56,6 @@ Organic 三栏设计重构/
 分工.md
 .ai/
 AGENTS.md
+certbot/
 # TypeScript 增量构建产物
 *.tsbuildinfo
