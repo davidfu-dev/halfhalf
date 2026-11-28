@@ -59,7 +59,7 @@ HalfHalf 接管第二件事。给它内容和"我要几页",它用真实浏览�
 - **Playwright** 依赖的 Chromium(首次运行需要手动安装一次)
 
 ```bash
-git clone https://github.com/fu10085cong-ops/halfhalf.git
+git clone https://github.com/davidfu-dev/halfhalf.git
 cd halfhalf
 pnpm install
 cd packages/server && npx playwright install chromium && cd ../..

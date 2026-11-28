@@ -57,7 +57,7 @@ In the public demo, LLM calls use client-supplied API keys (BYOK) because server
 ### 1-Command Docker Compose
 
 ```bash
-git clone https://github.com/fu10085cong-ops/halfhalf.git
+git clone https://github.com/davidfu-dev/halfhalf.git
 cd halfhalf
 docker compose up -d
 curl http://localhost/api/health   # {"status":"ok",...}
