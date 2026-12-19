@@ -73,7 +73,7 @@
 |---|---|---|---|
 | ⓪ AI 结构化 | `checkStructure` + `checkElementWhitelist`（4 条）+ `checkFabrication` | `ai-structurize.test.ts` | `pnpm eval -- structurize` |
 | ① AI 精简 | 三道安全网：原子保全 / 公式预检（`precheckFormulas`）/ 确实精简 | `ai-compress.test.ts` + `atom-mask.test.ts` | `pnpm eval -- compress` |
-| ② 联网补洞 | 4 段 throw + 质量闸 + 恒定 warning + `groundingRate`（接地率 ≥60%） | `research-pipeline.test.ts` 等 3 份 | `pnpm bench:research`（门禁型） |
+| ② 联网补洞 | 4 段 throw + 质量闸 + 恒定 warning + `groundingRate`（逐条核对来源与引文，词面重合率可判定时 ≥60%） | `research-pipeline.test.ts` 等 3 份 | `pnpm bench:research`（门禁型） |
 | ③ AI 对话 | **无（有意）——闸在下游** | `ai-chat.test.ts` | 不单独评（见下） |
 | ④ 文档导入 | 错误码 + 路由判据 + 空成功拒绝 | `document-import.test.ts` + `knowledge-ir.test.ts` | `pnpm bench:document`（门禁型） |
 | ⑤ 重点规划 | `validateDocument` / `validateInputs` + fileHash | `restructure-*.test.ts` | 不需要（纯确定性算子） |
@@ -95,7 +95,7 @@
 
 | 强度 | 含义 | exit code | 现有脚本 |
 |---|---|---|---|
-| **门禁型** | 绝对阈值，破线即失败 | 破线 → 1 | `pnpm test`、`pnpm bench:document`（7 条 gate）、`pnpm qc:render`、`pnpm bench:research`（接地率） |
+| **门禁型** | 绝对阈值，破线即失败 | 破线 → 1 | `pnpm test`、`pnpm bench:document`（7 条 gate）、`pnpm qc:render`、`pnpm bench:research`（引文与词面重合率） |
 | **对账型** | 与冻结基线逐项 diff，由人裁决 | 恒 0（除非崩溃） | `pnpm bench`、`pnpm eval` |
 | **观察型** | 只打印供人看，无判据 | 恒 0 | （暂无——`bench:research` 已于 2026-07-30 升格为门禁型） |
 
@@ -110,6 +110,12 @@
 | 🔴 红线 | **锚点召回率下降** | 必须解释或修复。它意味着知识点丢了——保真红线被击穿 |
 | 🔴 红线 | **结构化的闸由绿转黑** | 产出结构不合格 |
 | 🟡 黄线 | 精简的安全网拦截、采纳块数下降、噪声剥除率变化 >5pp、轮次增加 | 记录趋势，连续两轮恶化才动手 |
+
+**精简面板回归**：在仓库根目录先运行 pnpm build，再运行 node packages/server/test/run-compress-ui.mjs。默认使用 Playwright Chromium，可设 BROWSER_CHANNEL=chrome 使用本地 Chrome。测试使用隔离上下文和模拟响应，覆盖切换材料及正常写回。
+
+**无效评测**：精简调用失败、返回空响应或样本没有任何可采纳的块时，评测退出码为 1，禁止更新基线。原文回退仍可能保留全部锚点。Studio 与评测共用同一套区间合并逻辑。
+
+**检索评测**：一次搜索同时用于生成和计分。每个来源最多使用片段前 1200 个字符，逐条核对来源编号与连续引文。词面重合率仅计算要点正文，不计查询和分节标题。可验证词不足 5 个时单列不可判定。引文存在和词面匹配均无法证明语义正确，仍需核对要点和原句。
 
 **精简的安全网拦截为什么只是黄线**：拦截 = 保留原文 = 安全降级，产出没坏，只是没优化成。
 弱模型上本就偶发（首轮基线里 `verbose-table` 的表格块就是这样），当红线会天天刷假警报。

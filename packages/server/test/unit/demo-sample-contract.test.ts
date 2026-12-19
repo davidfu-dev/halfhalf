@@ -26,6 +26,7 @@ function extractMarkdown(source: string): string {
   // Inside a template literal, backticks and `${` are escaped as \` and \${.
   return source
     .slice(bodyStart, end)
+    .replace(/\r\n/g, '\n')
     .replace(/\\`/g, '`')
     .replace(/\\\$\{/g, '${')
     .replace(/\\\\/g, '\\');

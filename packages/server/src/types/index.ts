@@ -140,6 +140,7 @@ export interface BlockSuggestion {
   range: { start: number; end: number };
   /** 纯原子块或不在 blockIds 里 → 未调用 AI */
   skipped: boolean;
+  callFailed?: boolean;
   safety: AtomSafety;
 }
 
@@ -301,6 +302,7 @@ export interface SearchHit {
 
 /** 进入最终产出的来源，写进 summary.sources 供前端展示与用户回查。 */
 export interface ResearchSource {
+  claims?: { text: string; quote: string }[];
   url: string;
   domain: string;
   title: string;

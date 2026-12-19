@@ -13,6 +13,7 @@ import type { DocumentQualityReport } from '../types/restructure';
 
 /** 联网检索采纳的来源，供前端展示与用户回查。 */
 export interface ResearchSource {
+  claims?: { text: string; quote: string }[];
   url: string;
   domain: string;
   title: string;

@@ -71,29 +71,11 @@ test('组装：正文不印 URL 清单——小抄版面寸土寸金，考场也
 });
 
 test('溯源不丢：完整来源仍在 summary.sources 里，供界面展示回查', async () => {
-  const doc = await runResearch(
-    '高斯定律',
-    {
-      id: 'stub',
-      async search() {
-        return [hit('https://zhuanlan.zhihu.com/p/1', '片段一')];
-      },
-    },
-    {
-      provider: stubProviderConfig(),
-      // 直接短路总结环节：这条用例只关心来源有没有被保留下来
-    }
-  ).catch((e) => e);
-  // 没有真实模型可用时会抛 RESEARCH_SUMMARY_FAILED，错误里同样带着来源
-  if (doc instanceof ResearchError) {
-    assert.equal(doc.code, 'RESEARCH_SUMMARY_FAILED');
-    assert.deepEqual(
-      (doc.details?.sources as { domain: string }[]).map((s) => s.domain),
-      ['zhuanlan.zhihu.com']
-    );
-    return;
-  }
-  const produced = doc as ImportedDocument;
+  const quote = '闭合曲面的电通量';
+  const produced = await runResearch('高斯定律', stubProvider([hit('https://zhuanlan.zhihu.com/p/1', quote)]), {
+    summarize: async () => cited(quote, quote),
+  });
+  assert.equal(produced.summary.sources?.[0].claims?.[0].quote, quote);
   assert.deepEqual(
     produced.summary.sources?.map((source) => source.domain),
     ['zhuanlan.zhihu.com']
@@ -208,6 +190,10 @@ test('取消：signal 已中断时立刻抛 AbortError，不发起搜索', async
  * 阈值 60% 的来历：实测 7 个查询（含冷门、符号密集、短查询）接地率全部 100%，
  * 交叉负对照（A 的总结 × B 的证据池）只有 0~15%。详见 RULES.md §4.17。
  */
+function cited(text: string, quote = GROUNDED_HITS[0].snippet, sourceId = 1) {
+  return JSON.stringify({ claims: [{ text, quote, sourceId }] });
+}
+
 const GROUNDED_HITS = [
   hit('https://blog.csdn.net/a/1', '银行家算法由 Dijkstra 于 1965 年提出，数据结构包括 Available、Max、Allocation、Need 四个矩阵。', '银行家算法'),
 ];
@@ -216,7 +202,7 @@ test('接地检测：总结用了检索内容 → 放行,零警告', async () =>
   const doc = (await runResearch('银行家算法', stubProvider(GROUNDED_HITS), {
     provider: stubProviderConfig(),
     summarize: async () =>
-      '### 来自 blog.csdn.net\n- 银行家算法由 Dijkstra 于 1965 年提出\n- 数据结构：Available、Max、Allocation、Need',
+      cited('银行家算法由 Dijkstra 于 1965 年提出，数据结构 Available、Max、Allocation、Need'),
   })) as ImportedDocument;
   assert.ok(!doc.summary.warnings?.some((w) => /找不到依据/.test(w)), '全接地时不该报未接地');
 });
@@ -226,7 +212,7 @@ test('接地检测：总结与检索内容对不上 → 明确报错,且带上�
     provider: stubProviderConfig(),
     // 全是片段里没有的内容:典型的"模型凭记忆生成"
     summarize: async () =>
-      '### 来自 example.org\n- 该算法在 1978 年由 Lamport 提出\n- 涉及 PAXOS、RAFT、ZOOKEEPER、ETCD 等实现\n- 复杂度 O(9999)',
+      cited('Lamport PAXOS RAFT ZOOKEEPER ETCD CONSENSUS PROTOCOL'),
   }).catch((e: unknown) => e);
   assert.ok(err instanceof ResearchError, '必须抛 ResearchError');
   assert.equal(err.code, 'RESEARCH_NOT_GROUNDED');
@@ -240,13 +226,13 @@ test('接地检测：总结与检索内容对不上 → 明确报错,且带上�
 test('接地检测:部分未接地 → 放行但逐个点名,让用户能核', async () => {
   const doc = (await runResearch('银行家算法', stubProvider(GROUNDED_HITS), {
     provider: stubProviderConfig(),
-    // 多数接地,夹一个片段里没有的年份
+    // 多数接地,夹一个片段里没有的术语
     summarize: async () =>
-      '### 来自 blog.csdn.net\n- 由 Dijkstra 于 1965 年提出\n- 数据结构 Available、Max、Allocation、Need\n- 另据 1993 年的修订版说明',
+      cited('Dijkstra 1965 Available Max Allocation Need Revision'),
   })) as ImportedDocument;
   const warn = doc.summary.warnings?.find((w) => /找不到依据/.test(w));
   assert.ok(warn, '未接地内容必须点名');
-  assert.match(warn, /1993/);
+  assert.match(warn, /REVISION/);
 });
 
 test('接地检测的口径:域名与 LaTeX 不算幻觉,token 不足 5 个不判', async () => {
@@ -259,4 +245,60 @@ test('接地检测的口径:域名与 LaTeX 不算幻觉,token 不足 5 个不�
   assert.equal(g1?.rate, 1, `域名/LaTeX 不该算未接地,未接地项:${g1?.unsupported.join('、')}`);
   // 可验证 token 太少时不作判断——小样本上的比率没有意义
   assert.equal(groundingRate('### 来自 x\n- 很短', GROUNDED_HITS), null);
+});
+
+test('检索一次，评测只使用模型可见的前 1200 字，不计查询词', async () => {
+  let calls = 0;
+  let scored = false;
+  const quote = 'Alpha Bravo Gamma Delta Echo';
+  const doc = await runResearch('IgnoredQuery', {
+    id: 'stub',
+    async search() {
+      calls++;
+      return [hit('https://a.cn', quote.padEnd(1200, '甲') + 'Truncated')];
+    },
+  }, {
+    summarize: async (prompt) => {
+      assert.doesNotMatch(prompt, /Truncated/);
+      return cited(quote + ' Truncated', quote);
+    },
+    onDiagnostics: ({ grounding }) => {
+      scored = true;
+      assert.deepEqual(grounding?.unsupported, ['TRUNCATED']);
+    },
+  });
+  assert.equal(calls, 1);
+  assert.ok(scored);
+  assert.match(doc.markdown, /IgnoredQuery/);
+});
+
+test('证据检查拒绝错源、伪造引文、数字单位变化和中文反转', async () => {
+  const quote = '电流与电阻成反比，电压为12V，此规则不适用。';
+  const provider = stubProvider([hit('https://a.cn', quote)]);
+  for (const response of [
+    cited('结论', quote, 2), cited('结论', '完全不存在的引文'),
+    cited('电流与电阻成正比', quote), cited('电压为12A', quote),
+    cited('电压为21V', quote), cited('此规则适用', quote), '无来源摘要', '{"claims":[]}',
+  ]) {
+    await assert.rejects(runResearch('电路', provider, { summarize: async () => response }),
+      { code: 'RESEARCH_INVALID_EVIDENCE' });
+  }
+  const doc = await runResearch('电路', provider, { summarize: async () => cited('电流与电阻成反比', quote) });
+  assert.ok(doc.summary.warnings.some((w) => w.includes('无法计算')));
+});
+
+test('取消检索中正在等待的真实 chatComplete 调用会中断 fetch', async (ctx) => {
+  const controller = new AbortController();
+  let cancelled = false;
+  ctx.mock.method(globalThis, 'fetch', (_url: URL, init: RequestInit) => new Promise((_, reject) => {
+    init.signal!.addEventListener('abort', () => {
+      cancelled = true;
+      reject(init.signal!.reason);
+    });
+    controller.abort();
+  }));
+  await assert.rejects(runResearch('检索', stubProvider(GROUNDED_HITS), {
+    provider: stubProviderConfig(), signal: controller.signal,
+  }), { name: 'AbortError' });
+  assert.ok(cancelled);
 });

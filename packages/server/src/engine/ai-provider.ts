@@ -137,6 +137,7 @@ export async function forwardRaw(
   headers: Record<string, string> | undefined,
   body: unknown,
   timeoutMs = 60_000,
+  signal?: AbortSignal,
 ): Promise<RawForwardResult> {
   let upstream: globalThis.Response;
   try {
@@ -147,7 +148,7 @@ export async function forwardRaw(
         ...(headers || {}),
       },
       body: JSON.stringify(body ?? {}),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     throw describeNetworkError(error);
@@ -321,6 +322,7 @@ export async function chatComplete(
   provider: AiProviderConfig,
   messages: ChatMessage[],
   timeoutMs = 60_000,
+  signal?: AbortSignal,
 ): Promise<string> {
   const check = validateEndpoint(provider.endpoint);
   if (check.error || !check.url) {
@@ -336,7 +338,7 @@ export async function chatComplete(
 
   let result: RawForwardResult;
   try {
-    result = await forwardRaw(check.url, provider.headers, requestBody, timeoutMs);
+    result = await forwardRaw(check.url, provider.headers, requestBody, timeoutMs, signal);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
       throw new AiTimeoutError();

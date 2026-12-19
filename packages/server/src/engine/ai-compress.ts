@@ -141,7 +141,7 @@ async function compressBlock(
   provider: AiProviderConfig,
   chat: ChatFn,
   minReduction: number,
-): Promise<Pick<BlockSuggestion, 'suggested' | 'charsBefore' | 'charsAfter' | 'skipped' | 'safety'>> {
+): Promise<Pick<BlockSuggestion, 'suggested' | 'charsBefore' | 'charsAfter' | 'skipped' | 'callFailed' | 'safety'>> {
   const original = block.markdown;
   const charsBefore = countBodyChars(original);
 
@@ -171,9 +171,10 @@ async function compressBlock(
       ],
       PER_CALL_TIMEOUT,
     );
+    if (!raw.trim()) throw new Error('模型返回空内容');
   } catch (error) {
     const msg = error instanceof Error ? error.message : '未知错误';
-    return { suggested: original, charsBefore, charsAfter: charsBefore, skipped: false, safety: { ok: false, atomsPreserved: true, formulaClean: true, reason: `AI 调用失败：${msg}` } };
+    return { suggested: original, charsBefore, charsAfter: charsBefore, skipped: false, callFailed: true, safety: { ok: false, atomsPreserved: true, formulaClean: true, reason: `AI 调用失败：${msg}` } };
   }
 
   const suggestedMasked = stripOuterFence(raw);
