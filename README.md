@@ -1,38 +1,25 @@
 English | [简体中文](./README.zh-CN.md)
 
-# HalfHalf — Automated PDF Layout Solver & AI Document Compression Engine
+# HalfHalf · AI-assisted editing for page-limited PDFs
 
-[![Stack](https://img.shields.io/badge/stack-Node.js_%7C_React_%7C_Playwright_%7C_TypeScript-blue)]()
-[![License](https://img.shields.io/badge/license-MIT-green)]()
-[![Docker](https://img.shields.io/badge/deploy-Docker_%2B_Nginx-2496ED?logo=docker&logoColor=white)](./DEPLOY.md)
-[![BYOK](https://img.shields.io/badge/AI-BYOK%20zero--trust-orange)](#zero-trust-byok--public-demo-guardrails)
+**How much of a semester’s notes can you fit on two A4 pages without cutting a single line?**
 
-**Live Demo**: `https://<your-domain>` *(placeholder — deploy with one command, see [Quick Start](#quick-start))*
+HalfHalf turns Markdown notes, equations, and code into printable reference sheets. Set a page limit and the layout engine measures font sizes and column widths in Chromium. If the document still runs long, you can ask an LLM for shorter versions of individual sections and approve each edit.
 
-![HalfHalf 15s Demo](./docs/assets/demo-preview.gif)
+**Example** · A 6,572-character set of Chinese political economy notes took 11 pages when pasted into Word. HalfHalf fit the full text on **2 A4 pages at 8pt**.
 
-> 15-second silent demo: preloaded sample → one-click PDF solve → 2-page multi-column output.
-> Not recorded yet? Follow the exact storyboard in [`docs/DEMO_RECORDING.md`](./docs/DEMO_RECORDING.md).
+[Quick start](#quick-start) · [Architecture](#core-engineering-architecture) · [Evaluation](./TESTING.md) · [Deployment](./DEPLOY.md)
 
----
+## How the workflow handles model output
 
-## What It Does
+| Stage | Implementation |
+| --- | --- |
+| [Structure and repair](./packages/server/src/engine/ai-structurize.ts) | Validate streamed Markdown and equations. Feed validation errors back to the model for one corrective pass. |
+| [Section editing](./packages/server/src/engine/ai-compress.ts) | Protect equations, code, and tables with placeholders. Keep the original when checks fail and let users review edits block by block. |
+| [Web research](./packages/server/src/engine/research-pipeline.ts) | Filter and deduplicate sources, summarize retrieved snippets, and retain links for review. Stop if no usable sources remain. |
+| [Layout verification](./packages/server/src/engine/grid-layout.ts) | Measure rendered blocks with Playwright, record trial page counts, and report whether the layout meets the page limit. |
 
-HalfHalf takes Markdown and a target page count, then solves for the layout that fits: the largest font size that still fits the page budget, packed into a dense multi-column grid, exported as a print-ready PDF. No manual font twiddling, no "delete 90% of the content" shortcuts.
-
-## Why Deterministic Layout Beats LLM Summarization
-
-Fitting content into N pages has exactly two levers: **delete content** or **change layout**. An LLM can only do the first. On a single A4 sheet, 12pt single-column holds ~600 characters; 8pt four-column holds ~3,286. Asking an AI for "one page worth" costs you ~90% of the material. Changing the layout fits the same material in two pages with **0% deleted**.
-
-Real benchmark — 6,572-character political-economy notes, A4:
-
-| Approach | Result |
-|---|---|
-| Paste into Word, print | 11 pages |
-| Manual tuning, font floor at 6pt | **5 pages — still can't reach 2** |
-| HalfHalf | **2 pages, 8pt** |
-
-Note the second row: this material **cannot** be compressed to 2 pages by hand. It's not slow — it's impossible. Layout is free capacity; deletion is paid capacity. The correct order is to exhaust layout first, then let AI compress what remains.
+Local layout and PDF export work without an API key. AI features use your own model key.
 
 ## Core Engineering Architecture
 

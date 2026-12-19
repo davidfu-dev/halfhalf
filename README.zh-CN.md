@@ -1,54 +1,25 @@
 [English](./README.md) | 简体中文
 
-# HalfHalf — 半开卷小抄生成器
+# HalfHalf · AI 文档精简与定页排版
 
-> **Half the size, Half the time.**
->
-> **你说一页,就是一页 —— 而且是这份内容能用的最大字号。**
->
-> 输入 Markdown 和目标页数,自动求解排版参数,生成可直接打印的 PDF。
+**把一学期的笔记排进两页 A4，哪些内容可以原样保留？**
 
-> **当前状态**:Docker + Nginx + 零 key 访客 Demo 技术栈已就绪(`docker-compose.yml` + `nginx/` +
-> `scripts/init-letsencrypt.sh`),`docker compose up -d` 即可在本地或 Ubuntu VPS 拉起公开 Live Demo
-> (访客无需任何 API key 即可一键出 PDF;AI 功能严格 BYOK)。Let's Encrypt HTTPS 一键签发脚本已备,
-> 待绑定域名正式上线。
+HalfHalf 将 Markdown 笔记、公式和代码整理成可打印的速查表。指定页数后，排版引擎用 Chromium 实测试排，搜索合适的字号与分栏。版面仍然不够时，你可以让 AI 逐段提出精简建议，自己决定哪些值得采纳。
 
-[![Stack](https://img.shields.io/badge/stack-Node.js_%7C_React_%7C_Playwright_%7C_TypeScript-blue)]()
-[![License](https://img.shields.io/badge/license-MIT-green)]()
+**样例结果**　同一份 6,572 字的政治经济学笔记，直接粘贴到 Word 打印为 11 页，HalfHalf 以 **8pt 排入 2 页 A4**，保留全部原文。
 
----
+[快速开始](#快速开始) · [排版算法](#核心算法) · [评测方法](./TESTING.md) · [部署指南](./DEPLOY.md)
 
-## 这是什么
+## AI 如何参与文档处理
 
-半开卷考试允许带一张纸。要把一学期的知识塞进去,人得干两件事:**决定留什么**(脑力活),
-和**把它们在纸上摆密**(体力活)。第二件事在 Word 里做是场噩梦——调字号、分栏、打印预览、
-发现多出半页、回去删内容,循环往复。
+| 环节 | 实现方式 |
+| --- | --- |
+| [结构化与纠错](./packages/server/src/engine/ai-structurize.ts) | 模型流式生成 Markdown，程序检查文档结构与公式。首轮未通过时，将具体错误反馈给模型修正一次。 |
+| [分块精简](./packages/server/src/engine/ai-compress.ts) | 用占位符保护公式、代码和表格，检查标题及公式变化。校验失败时保留原文，通过的建议交由用户逐块确认。 |
+| [联网查漏补缺](./packages/server/src/engine/research-pipeline.ts) | 过滤并去重搜索来源，基于检索片段生成摘要，保留来源供核对。没有可用来源时停止生成。 |
+| [排版验证](./packages/server/src/engine/grid-layout.ts) | 用 Playwright 测量不同字号和栏宽下的内容尺寸，记录试排页数，明确返回是否达到目标。 |
 
-HalfHalf 接管第二件事。给它内容和"我要几页",它用真实浏览器渲染反复测量,搜出**能塞进这个页数的
-最大字号**,再把内容切成块在网格上密堆,最后出一份可以直接打印的 PDF。
-
-一个实测的例子(6572 字的政经笔记,A4):
-
-| 做法 | 结果 |
-|---|---|
-| 粘进 Word 直接打印 | 11 页 |
-| 手动死磕,字号砍到 6pt 下限 | **5 页——仍然塞不进 2 页** |
-| HalfHalf | **2 页,8pt** |
-
-注意第二行:这份材料靠手调**根本压不到 2 页**,不是慢,是走不通。
-
-### 那我为什么不直接让 AI 生成一页的内容?
-
-因为把内容塞进 N 页有两个办法——**删内容**和**调排版**——而 AI 只有前一个。同一张 A4,
-12pt 单栏装 ≈600 字,8pt 四栏装 ≈3286 字。让 AI 直接给"一页的量",代价是砍掉约 90% 的内容;
-走排版这条路,同样这份材料两页装下全文,删了 0%。
-
-**排版是免费的容量,删内容是要付代价的容量。** 正确顺序是先把排版榨干,不够再让 AI 删——
-这也正是产品的分层:AI 做压缩(第 ⓪① 层),引擎做页数命中(第 ② 层)。
-
-完整论证、竞争定位与增长策略见 [`PRODUCT.md`](./PRODUCT.md)。
-
----
+本地排版和 PDF 导出无需 API Key。使用 AI 功能时需配置自己的模型密钥。
 
 ## 快速开始
 
