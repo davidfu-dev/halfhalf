@@ -1,3 +1,4 @@
+import { sameRevision } from '../../../../server/src/engine/document-edits';
 /**
  * Studio 三栏前端的全局状态（spec: docs/superpowers/specs/2026-07-27-studio-ui-design.md）。
  * context + reducer；只有 sources 持久化到 localStorage（刷新不丢），
@@ -20,6 +21,7 @@ import { tr } from '../../lib/i18n';
 // ---------- 数据模型 ----------
 
 export interface Source {
+  revision?: number;
   id: string;
   title: string;
   kind: 'paste' | 'file' | 'url';
@@ -150,7 +152,7 @@ export interface StudioState {
 
 export type StudioAction =
   | { type: 'add_source'; source: Source }
-  | { type: 'update_source'; id: string; patch: Partial<Source> }
+  | { type: 'update_source'; id: string; patch: Partial<Source>; expected?: Source }
   | { type: 'remove_source'; id: string }
   | { type: 'toggle_source'; id: string }
   | { type: 'add_message'; message: StudioMessage }
@@ -172,7 +174,10 @@ function reducer(state: StudioState, action: StudioAction): StudioState {
     case 'update_source':
       return {
         ...state,
-        sources: state.sources.map((s) => (s.id === action.id ? { ...s, ...action.patch } : s)),
+        sources: state.sources.map((s) => {
+          if (s.id !== action.id || (action.expected && !sameRevision(s, action.expected))) return s;
+          return { ...s, ...action.patch, revision: (s.revision ?? 0) + 1 };
+        }),
       };
     case 'remove_source':
       return {

@@ -1,3 +1,5 @@
+import { compressionMetrics } from '../compression-metrics.js';
+import { sameRevision, mergeEdits } from '../../src/engine/document-edits.js';
 /**
  * AI 精简安全网回归：注入假的 chatComplete 走通全流程，不花 token、不联网。
  * （会加载一次 Shiki——公式预检安全网走真实 md-to-html 管线；node --test 按文件分进程，
@@ -193,4 +195,32 @@ test('系统提示词把"标题原样保留"写死', () => {
 
 test('无标题块不加标题说明行', () => {
   assert.equal(buildUserPrompt('', '一段正文。'), '请压缩下面这段内容：\n\n一段正文。');
+});
+
+test('调用异常或空响应时保留原文，且不能记为有效精简', async () => {
+  for (const chat of [async () => { throw new Error('offline'); }, async () => '   ']) {
+    const res = await compressMarkdown({ markdown: DOC, provider: PROVIDER }, { chat });
+    const metrics = compressionMetrics(DOC, res.suggestions);
+    assert.equal(metrics.merged, DOC);
+    assert.equal(metrics.gateOk, false);
+    assert.equal(metrics.okBlocks, 0);
+    assert.ok(metrics.failedCalls > 0);
+    assert.equal(metrics.failedCalls, metrics.totalBlocks);
+  }
+});
+
+test('拒绝跨材料、删除和旧版本写回，即使文本改回原样', () => {
+  const snapshot = { id: 'A', revision: 2, markdown: DOC };
+  assert.ok(sameRevision({ ...snapshot }, snapshot));
+  assert.ok(!sameRevision(undefined, snapshot));
+  assert.ok(!sameRevision({ ...snapshot, id: 'B' }, snapshot));
+  assert.ok(!sameRevision({ ...snapshot, revision: 4 }, snapshot));
+  assert.ok(!sameRevision({ ...snapshot, markdown: '编辑后' }, snapshot));
+});
+
+test('Studio 与评测合并多块时保留 Markdown 分隔，拒绝重叠区间', () => {
+  const first = { range: { start: 0, end: 3 }, suggested: 'A' };
+  const last = { range: { start: 3, end: 6 }, suggested: 'B' };
+  assert.equal(mergeEdits('abcdef', [first, last]), 'A\n\nB\n\n');
+  assert.throws(() => mergeEdits('abcdef', [first, first]), RangeError);
 });

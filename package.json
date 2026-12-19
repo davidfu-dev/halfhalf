@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"pnpm --filter @halfhalf/server dev\" \"pnpm --filter @halfhalf/web dev\"",
     "build": "pnpm --filter @halfhalf/server build && pnpm --filter @halfhalf/web build",
-    "lint": "pnpm --filter '*' lint",
+    "lint": "pnpm -r run lint",
     "clean": "pnpm --filter '*' clean"
   },
   "devDependencies": {

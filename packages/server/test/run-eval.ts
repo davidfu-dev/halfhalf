@@ -10,7 +10,7 @@
  * - 材料与锚点**冻结**在 test/eval/manifest.json，不许为了让数字好看临时改锚点；
  *   加材料 = 加一条 manifest + `--update`，在提交里说明。
  * - 改提示词/换模型的提交必须附评测对照；基线更新与改动放同一个提交。
- * - **对账型不是门禁型**：AI 有随机性，回归不置 exit code，由人裁决（缺 key 才 exit 2）。
+ * - **对账型不是门禁型**：AI 有随机性，趋势变化由人裁决，无效精简评测 exit 1，缺 key 时 exit 2。
  *   唯一的红线是锚点召回率——它下降必须解释，不许当噪声放过。
  * - 打分**不用 AI 评委**：评分器自身漂移会毁掉基线对账。只测能确定性度量的属性。
  */
@@ -19,7 +19,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { resolveServerProvider, structurize } from '../src/engine/ai-structurize.js';
 import { compressMarkdown } from '../src/engine/ai-compress.js';
-import type { AiProviderConfig, BlockSuggestion } from '../src/types/index.js';
+import { compressionMetrics } from './compression-metrics.js';
+import type { AiProviderConfig } from '../src/types/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EVAL_DIR = path.join(__dirname, 'eval');
@@ -71,6 +72,9 @@ interface EvalRow {
   noiseStripped: number;
   /** 产出是否过了该环节自己的闸 */
   gateOk: boolean;
+  failedCalls?: number;
+  rejectedBlocks?: number;
+  skippedBlocks?: number;
   /** structurize: AI 轮次(1=一次过, 2=修正轮)；compress: 安全网通过的块数 */
   attempts?: number;
   okBlocks?: number;
@@ -104,22 +108,12 @@ async function evalStructurize(m: EvalMaterial, provider: AiProviderConfig): Pro
   };
 }
 
-/** 「接受全部 ok 建议」后的文档——精简的锚点要在这份合成稿上查 */
-function applyAllOk(src: string, suggestions: BlockSuggestion[]): string {
-  const accepted = suggestions.filter((s) => s.safety.ok).sort((a, b) => b.range.start - a.range.start);
-  let out = src;
-  for (const s of accepted) {
-    out = out.slice(0, s.range.start) + s.suggested + out.slice(s.range.end);
-  }
-  return out;
-}
-
 async function evalCompress(m: EvalMaterial, provider: AiProviderConfig): Promise<EvalRow> {
   const src = readFileSync(path.join(EVAL_DIR, 'compress', m.file), 'utf-8');
   const started = Date.now();
   const res = await compressMarkdown({ markdown: src, provider });
   const ms = Date.now() - started;
-  const merged = applyAllOk(src, res.suggestions);
+  const { merged, ...metrics } = compressionMetrics(src, res.suggestions);
   const { hit, missed } = matchAnchors(merged, m.anchors);
   // 安全网触发的原因分布——退化时用它定位是哪道网在拦
   const failures = res.suggestions
@@ -131,11 +125,7 @@ async function evalCompress(m: EvalMaterial, provider: AiProviderConfig): Promis
     anchorRecall: pct(hit, m.anchors.length),
     missed,
     noiseStripped: 100,
-    // 精简的"闸"= 没有任何一块因原子丢失/公式错误被拦（未见缩短不算闸失败）
-    gateOk: res.suggestions.every((s) => s.safety.atomsPreserved && s.safety.formulaClean),
-    okBlocks: res.summary.compressed,
-    // 分母只算"够格进 AI 的块"——纯标题/图片/过短块是合法跳过,算进去会低估
-    totalBlocks: res.suggestions.filter((s) => !s.skipped).length,
+    ...metrics,
     charsIn: res.summary.charsBefore,
     charsOut: res.summary.charsAfter,
     problems: failures.length > 0 ? [...new Set(failures)] : undefined,
@@ -193,7 +183,7 @@ function fmtRow(r: EvalRow): string {
   const tail =
     r.stage === 'structurize'
       ? `${r.attempts} 轮 · 噪声剥除 ${r.noiseStripped}%`
-      : `${r.okBlocks}/${r.totalBlocks} 块采纳(可精简块)`;
+      : `${r.okBlocks}/${r.totalBlocks} 块采纳 · 调用失败 ${r.failedCalls} · 拒绝 ${r.rejectedBlocks} · 跳过 ${r.skippedBlocks}`;
   return (
     `${r.file.padEnd(24)} 锚点 ${String(r.anchorRecall).padStart(5)}%  ` +
     `闸 ${r.gateOk ? '✓' : '✗'}  ${tail} · 字数 ${rate > 0 ? '−' : '+'}${Math.abs(rate)}%  ${(r.ms / 1000).toFixed(1)}s`
@@ -261,6 +251,10 @@ async function main() {
     );
   }
 
+  const invalid = rows.filter((r) => r.stage === 'compress' && (r.failedCalls || !r.okBlocks));
+  if (invalid.length) {
+    throw new Error('精简调用失败或无有效精简，未更新基线: ' + invalid.map((r) => r.file).join(', '));
+  }
   if (update) {
     const merged: Record<string, unknown> = {
       ...baseline,

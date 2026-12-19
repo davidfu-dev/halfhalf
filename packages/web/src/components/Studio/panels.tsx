@@ -1,10 +1,11 @@
+import { mergeEdits, sameRevision } from '../../../../server/src/engine/document-edits';
 /**
  * 居中弹窗的面板内容（精简 / 诊断 / 历史 / AI 设置 / 重点规划）——由 StudioRail 的瓦片打开。
  * 精简作用域 = 单个已转换 source（spec 已拍;组合级 range 映射是坑,二期再说）。
  */
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../api';
-import { submitJsonJob, type ImportProgress } from '../../lib/documentImport';
+import { submitJsonJob, type ImportProgress, type DocumentImportSummary } from '../../lib/documentImport';
 import { useI18n } from '../../lib/i18n';
 import type { AiCompressResponse, AiCompressSummary, BlockSuggestion } from '../../types';
 import type {
@@ -15,7 +16,7 @@ import type {
 } from '../../types/restructure';
 import { AI_DEFAULTS, AI_KEYS, byokProvider, lsGet, lsSet } from './aiConfig';
 import { IconAlert, IconCheck, IconLock, IconScale } from './icons';
-import { makeSource, useStudio } from './useStudioStore';
+import { makeSource, useStudio, type Source } from './useStudioStore';
 
 /** 能否勾选应用：非跳过、有实际改动、原子/公式安全网都过 */
 function isApplicable(s: BlockSuggestion): boolean {
@@ -46,11 +47,24 @@ export function CompressPanel() {
   const [suggestions, setSuggestions] = useState<BlockSuggestion[]>([]);
   const [accepted, setAccepted] = useState<Record<string, boolean>>({});
   const [summary, setSummary] = useState<AiCompressSummary | null>(null);
-  /** 提交精简时那份 markdown 的快照——range 偏移相对它算，回写也拼回它 */
-  const [snapshot, setSnapshot] = useState('');
+  const [snapshot, setSnapshot] = useState<Source | null>(null);
+  const requestId = useRef(0);
+  const selected = candidates.find((s) => s.id === sourceId);
+  const stale = snapshot !== null && !sameRevision(selected, snapshot);
+
+  const selectSource = (id: string) => {
+    requestId.current++;
+    setSourceId(id);
+    setSnapshot(null);
+    setBusy(false);
+    setSuggestions([]);
+    setAccepted({});
+    setSummary(null);
+    setError(null);
+  };
 
   const run = async () => {
-    const source = state.sources.find((s) => s.id === sourceId);
+    const source = selected;
     if (!source) return;
     const provider = byokProvider();
     if (!provider) {
@@ -67,7 +81,8 @@ export function CompressPanel() {
     setSuggestions([]);
     setSummary(null);
     const snap = source.markdown;
-    setSnapshot(snap);
+    setSnapshot(source);
+    const id = ++requestId.current;
     try {
       const resp = await apiFetch('/api/ai/compress', {
         method: 'POST',
@@ -77,6 +92,7 @@ export function CompressPanel() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
       const res = data as AiCompressResponse;
+      if (id !== requestId.current) return;
       setSuggestions(res.suggestions);
       setSummary(res.summary);
       const acc: Record<string, boolean> = {};
@@ -85,22 +101,18 @@ export function CompressPanel() {
       });
       setAccepted(acc);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (id === requestId.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      if (id === requestId.current) setBusy(false);
     }
   };
 
   /** 勾选的建议按 range 降序拼回快照（降序保证靠前偏移不被挪动），写回该 source */
   const apply = () => {
-    let out = snapshot;
-    const toApply = suggestions
-      .filter((s) => accepted[s.blockId] && isApplicable(s))
-      .sort((a, b) => b.range.start - a.range.start);
-    for (const s of toApply) {
-      out = out.slice(0, s.range.start) + s.suggested + '\n\n' + out.slice(s.range.end);
-    }
-    dispatch({ type: 'update_source', id: sourceId, patch: { markdown: out } });
+    if (!snapshot || stale) return;
+    const out = mergeEdits(snapshot.markdown, suggestions.filter((s) => accepted[s.blockId] && isApplicable(s)));
+    dispatch({ type: 'update_source', id: snapshot.id, expected: snapshot, patch: { markdown: out } });
+    setSnapshot(null);
     setSuggestions([]);
     setAccepted({});
     setSummary(null);
@@ -127,7 +139,7 @@ export function CompressPanel() {
         <>
           <select
             value={sourceId}
-            onChange={(e) => setSourceId(e.target.value)}
+            onChange={(e) => selectSource(e.target.value)}
             style={{ maxWidth: '100%', marginBottom: 6 }}
           >
             {candidates.map((s) => (
@@ -137,13 +149,14 @@ export function CompressPanel() {
             ))}
           </select>
           <div>
-            <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={busy || !sourceId}>
+            <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={busy || !selected}>
               {busy ? t('Compressing…', 'AI 精简中…') : t('Start Compressing', '开始精简')}
             </button>
           </div>
         </>
       )}
       {error && <div className="hh-msg-err" style={{ marginTop: 6 }}>{error}</div>}
+      {stale && <div role="alert">{t('Source changed. Run compression again.', '材料已更新，请重新生成精简建议。')}</div>}
       {summary && (
         <div style={{ color: '#555', margin: '8px 0 4px' }}>
           {t(
@@ -151,7 +164,7 @@ export function CompressPanel() {
             `共 ${summary.total} 块 · 可精简 ${summary.compressed} 块 · 全接受口径 ${summary.charsBefore}→${summary.charsAfter} 字`
           )}
           <div style={{ marginTop: 4 }}>
-            <button type="button" className="btn btn-primary" onClick={apply} disabled={acceptedCount === 0}>
+            <button type="button" className="btn btn-primary" onClick={apply} disabled={stale || acceptedCount === 0}>
               {t(`Apply Selected (${acceptedCount} blocks)`, `应用选中（${acceptedCount} 块）`)}
             </button>
           </div>
@@ -490,8 +503,15 @@ export function FocusPanel() {
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [plan, setPlan] = useState<RestructurePlan | null>(null);
-  const [before, setBefore] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<{ source: Source; plan: RestructurePlan } | null>(null);
+  const [undoState, setUndoState] = useState<{ source: Source; before: string } | null>(null);
+  const plan = proposal && sameRevision(planned ?? undefined, proposal.source) ? proposal.plan : null;
+  const before = undoState && sameRevision(planned ?? undefined, undoState.source) ? undoState.before : null;
+  const active = useRef(planned);
+  useEffect(() => {
+    active.current = planned;
+    return () => { active.current = null; };
+  }, [planned]);
 
   if (!planned?.knowledge) {
     return (
@@ -528,7 +548,8 @@ export function FocusPanel() {
     }
     setBusy(true);
     setError(null);
-    setBefore(null);
+    setUndoState(null);
+    setProposal(null);
     try {
       const focus: FocusSpec = {
         goal: goal.trim(),
@@ -557,7 +578,7 @@ export function FocusPanel() {
       if (!resp.ok || !('decisions' in data)) {
         throw new Error(('error' in data && data.error) || `HTTP ${resp.status}`);
       }
-      setPlan(data);
+      setProposal({ source: planned, plan: data });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -580,9 +601,16 @@ export function FocusPanel() {
       if (!resp.ok || !('markdown' in data)) {
         throw new Error(('error' in data && data.error) || `HTTP ${resp.status}`);
       }
-      setBefore(snapshot);
-      // 输入必已 converted(上方生料拦截),这里只更新内容不改身份
-      dispatch({ type: 'update_source', id: planned.id, patch: { markdown: data.markdown } });
+      if (active.current !== planned) {
+        setError(t('Source changed. Generate a new plan.', '材料已更新，请重新规划。'));
+        return;
+      }
+      setProposal(null);
+      setUndoState({
+        source: { ...planned, markdown: data.markdown, revision: (planned.revision ?? 0) + 1 },
+        before: snapshot,
+      });
+      dispatch({ type: 'update_source', id: planned.id, expected: planned, patch: { markdown: data.markdown } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -592,8 +620,8 @@ export function FocusPanel() {
 
   const undo = () => {
     if (before === null) return;
-    dispatch({ type: 'update_source', id: planned.id, patch: { markdown: before } });
-    setBefore(null);
+    dispatch({ type: 'update_source', id: planned.id, expected: planned, patch: { markdown: before } });
+    setUndoState(null);
   };
 
   const preview = plan?.decisions.filter((d) => d.priority !== 'supporting').slice(0, 40) ?? [];
@@ -644,9 +672,10 @@ export function FocusPanel() {
       </label>
 
       <div className="hh-focus-actions">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void generatePlan()}>
+        <button type="button" className="btn btn-primary" disabled={busy || applying} onClick={() => void generatePlan()}>
           {busy ? t('Analyzing focus…', '正在分析重点…') : t('Generate Plan', '生成重构计划')}
         </button>
+        {proposal && !plan && <span role="alert">{t("Source changed. Generate a new plan.", "材料已更新，请重新规划。")}</span>}
         {plan && (
           <button type="button" className="btn" disabled={applying} onClick={() => void applyPlan()}>
             {applying ? t('Applying…', '正在应用…') : t('Apply This Plan', '应用这份计划')}
@@ -726,6 +755,7 @@ export function ResearchPanel() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<DocumentImportSummary | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -747,6 +777,7 @@ export function ResearchPanel() {
     abortRef.current = controller;
     setBusy(true);
     setError(null);
+    setEvidence(null);
     setDone(null);
     setProgress({ progress: 0, stage: 'queued', message: t('Search submitted', '已提交检索') });
 
@@ -764,6 +795,7 @@ export function ResearchPanel() {
       if (!outcome.cancelled) setError(outcome.error);
       return;
     }
+    setEvidence(outcome.summary);
     const sourceCount = outcome.summary.sources?.length ?? 0;
     dispatch({
       type: 'add_source',
@@ -864,6 +896,18 @@ export function ResearchPanel() {
 
       {error && <div className="hh-msg-err">{error}</div>}
       {done && <div className="hh-msg-ok">{done}</div>}
+      {evidence && <section>
+        {evidence.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+        {evidence.sources?.map((source) => (
+          <details key={source.url}>
+            <summary>{source.domain} · {t('Check evidence', '核对引文')}</summary>
+            <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.domain}</a>
+            {source.claims?.map(({ text, quote }, i) => (
+              <div key={i}><strong>{text}</strong><blockquote>{quote}</blockquote></div>
+            ))}
+          </details>
+        ))}
+      </section>}
     </div>
   );
 }
